@@ -57,6 +57,12 @@ def _store(cache_key, entry, now):
     """Cache an entry (under _cache_lock): drop expired ones first, then the oldest when full."""
     for k in [k for k, v in _cache.items() if v[0] <= now]:
         del _cache[k]
+    if len(_cache) >= CACHE_MAX_ENTRIES:
+        # failures first (oldest first), so many wrong credentials cannot push out valid ones
+        for k in [k for k, v in _cache.items() if v[2] is None]:
+            if len(_cache) < CACHE_MAX_ENTRIES:
+                break
+            del _cache[k]
     while len(_cache) >= CACHE_MAX_ENTRIES:
         del _cache[next(iter(_cache))]
     _cache[cache_key] = entry

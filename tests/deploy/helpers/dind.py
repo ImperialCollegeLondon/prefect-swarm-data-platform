@@ -100,9 +100,11 @@ class DindTarget:
     def _exec_detached(self, cmd, user=None, check=True, timeout=120):
         print(redact(f"\n[harness] docker exec {self.name} {' '.join(cmd)}"), end="", flush=True)
         base = f"/tmp/harness-exec-{uuid.uuid4().hex}"
-        script = (f"{shlex.join(cmd)} </dev/null >{base}.out 2>{base}.err; "
+        # setsid: the command runs in its own process group (its id in .pid), so a timeout can
+        # stop it and everything it started
+        script = (f"echo $$ >{base}.pid; {shlex.join(cmd)} </dev/null >{base}.out 2>{base}.err; "
                   f"echo $? >{base}.tmp && mv {base}.tmp {base}.rc")
-        start = ["exec", "-d"] + (["-u", user] if user else []) + [self.name, "bash", "-c", script]
+        start = ["exec", "-d"] + (["-u", user] if user else []) + [self.name, "setsid", "bash", "-c", script]
         started = subprocess.run(["docker", *start], capture_output=True, text=True, timeout=60)
         if started.returncode != 0:
             raise DindError(f"could not start `{redact(' '.join(cmd))}` in {self.name}: {started.stderr}")
@@ -117,14 +119,16 @@ class DindTarget:
             if rc.returncode == 0 and rc.stdout.strip():
                 break
             if time.time() > deadline:
-                subprocess.run(["docker", "exec", self.name, "pkill", "-f", base], capture_output=True)
+                subprocess.run(["docker", "exec", self.name, "bash", "-c",
+                                f"kill -TERM -- -$(cat {base}.pid) 2>/dev/null; rm -f {base}.*"],
+                               capture_output=True, timeout=60)
                 raise subprocess.TimeoutExpired(cmd, timeout)
             time.sleep(interval)
             interval = min(interval * 1.5, 2.0)
         proc = subprocess.CompletedProcess(list(cmd), int(rc.stdout.strip()),
                                            read("out").stdout, read("err").stdout)
-        subprocess.run(["docker", "exec", self.name, "rm", "-f", f"{base}.out", f"{base}.err", f"{base}.rc"],
-                       capture_output=True, timeout=60)
+        subprocess.run(["docker", "exec", self.name, "rm", "-f", f"{base}.out", f"{base}.err", f"{base}.rc",
+                        f"{base}.pid"], capture_output=True, timeout=60)
         if check and proc.returncode != 0:
             raise DindError(redact(
                 f"`{' '.join(cmd)}` failed in {self.name} (rc={proc.returncode})\n"
@@ -134,8 +138,14 @@ class DindTarget:
 
     def run_container(self, *run_args, check=False, timeout=120):
         """`docker run --rm RUN_ARGS` inside the target, to completion, returning its output."""
-        proc = self.exec("bash", "-c", shlex.join(["docker", "run", "--rm", *run_args]),
-                         check=False, timeout=timeout)
+        # named, so a timeout can remove the container too (killing its client does not stop it)
+        name = f"harness-run-{uuid.uuid4().hex[:12]}"
+        try:
+            proc = self.exec("bash", "-c", shlex.join(["docker", "run", "--rm", "--name", name, *run_args]),
+                             check=False, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.exec("bash", "-c", f"docker rm -f {name} >/dev/null 2>&1 || true", check=False)
+            raise
         if check and proc.returncode != 0:
             raise DindError(redact(
                 f"`docker run {' '.join(run_args)}` failed (rc={proc.returncode})\n"

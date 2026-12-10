@@ -68,7 +68,10 @@ runs these steps:
     `high-priority` and `low-small` (up to `PREFECT_WORKER_FLOW_LIMIT` runs at a time per
     worker), and `low-big` (`PREFECT_WORKER_FLOW_LIMIT_LOW`, for heavy flows). A deployment
     uses `default` unless it sets `work_queue_name` to one of the others. Runs on any other
-    queue are never picked up.
+    queue are never picked up. The list is in two places, the `prefect-worker` command in
+    `docker-compose.yml` and `start.sh`: a site overlay that changes the worker's queues must
+    create its extra queues too (a `post-start` hook), because a worker that polls a missing
+    queue gets no runs at all.
 
 4. Deletes deployments that earlier releases had and this one does not.
 5. Returns 1 unless every deployment was created.
@@ -161,7 +164,11 @@ KEYFILE=... SERVER=deploy@server ENVIRONMENT=production deploy/deploy.sh install
 
 **Stage 2**, as `DEPLOY_USER`:
 
-1. Backs up the platform's databases (`SKIP_BACKUP=1` skips this).
+1. Backs up the platform's databases (`SKIP_BACKUP=1` skips this), with the installed
+   platform's own settings, found under `PLATFORM_SHARED_STORAGE_ON_HOST`. If the platform is
+   installed somewhere other than the default, the app's deploy must set that too, in
+   `deploy/envs/<env>/platform.env` (the example workflow does). With no installed platform
+   there, the deploy stops.
 2. Stops containers of the app's image that have run for more than `STALE_CONTAINER_HOURS`.
 3. Pulls the app's images on every swarm node.
 4. Runs the deploy container and fails if it fails.

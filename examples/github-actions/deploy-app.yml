@@ -58,11 +58,15 @@ jobs:
           SKIP_BACKUP: ${{ inputs.skip_backup && '1' || '' }}
           APP_PACKAGE_KEY: ${{ secrets.HELLO_PACKAGE_KEY }}
           HELLO_DATABASE_PASSWORD: ${{ secrets.HELLO_DATABASE_PASSWORD }}
+          # where the platform is installed, if not the default: the pre-deploy backup uses
+          # the installed platform's settings
+          PLATFORM_SHARED_STORAGE_ON_HOST: ${{ vars.PLATFORM_SHARED_STORAGE_ON_HOST }}
         run: |
           set_env() { python3 prefect-swarm-data-platform/deploy/set_env_var.py "$@"; }
           app="deploy/envs/$ENV_NAME/apps/$APP"
           # each value is read from its environment variable, never from the command line
           set_env "deploy/envs/$ENV_NAME/shared" SKIP_BACKUP
+          set_env "deploy/envs/$ENV_NAME/platform" PLATFORM_SHARED_STORAGE_ON_HOST
           for name in APP_IMAGE_TAG APP_PACKAGE_KEY HELLO_DATABASE_PASSWORD; do
             set_env "$app" "$name"
           done

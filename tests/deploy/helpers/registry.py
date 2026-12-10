@@ -85,6 +85,16 @@ def ensure_running() -> int:
     _docker("rm", "-f", REGISTRY_NAME)
     _docker("volume", "rm", "-f", f"{REGISTRY_NAME}-data")
 
+    # another plain registry already on the port (e.g. a site's own test cache under another
+    # name): use it rather than fail to bind the port
+    owners = _docker("ps", "--filter", f"publish={REGISTRY_PORT}", "--format", "{{.Names}}").stdout.split()
+    for owner in owners:
+        proc = _docker("inspect", "--format", "{{.Config.Image}} {{range .Config.Env}}{{.}}|{{end}}", owner)
+        image, _, env_blob = proc.stdout.strip().partition(" ")
+        if proc.returncode == 0 and image.startswith("registry:") and "REGISTRY_PROXY_REMOTEURL" not in env_blob:
+            print(f"\n[harness] reusing local registry {owner} on port {REGISTRY_PORT}", end="", flush=True)
+            return REGISTRY_PORT
+
     print(
         f"\n[harness] starting local registry {REGISTRY_NAME} on port {REGISTRY_PORT}",
         end="", flush=True,

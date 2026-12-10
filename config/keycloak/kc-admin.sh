@@ -31,9 +31,13 @@ function kc
 # arguments, which anyone on the host can read with ps.
 function json_string
 {
-    local s=$1
+    local s=$1 i c
     s=${s//\\/\\\\}
     s=${s//\"/\\\"}
+    for i in {1..31}; do
+        printf -v c "\\$(printf '%03o' "$i")"
+        s=${s//"$c"/$(printf '\\u%04x' "$i")}
+    done
     printf '"%s"' "$s"
 }
 

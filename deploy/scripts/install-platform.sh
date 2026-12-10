@@ -74,7 +74,7 @@ function install_app
         # a new folder only root can read (it holds the previous settings, secrets included)
         ARCHIVE_FOLDER=$(mktemp -d "/tmp/$PROJECT_NAME-$(date +"%Y%m%d_%H%M")-XXXXXX")
         echo "Archiving the previous deployment to $ARCHIVE_FOLDER"
-        run rsync -a $APP_DIR/ $ARCHIVE_FOLDER/
+        run rsync -a "$APP_DIR/" "$ARCHIVE_FOLDER/app/"
     else
         echo "App directory $APP_DIR does not exist, creating it"
         run mkdir -p $APP_DIR
