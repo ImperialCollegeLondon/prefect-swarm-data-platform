@@ -66,16 +66,20 @@ the platform's tests need:
 
 Copy the platform's `deploy/envs/ci` as a start.
 
-A site's own tests reuse the fixtures. Put `prefect-swarm-data-platform/tests/deploy` on
-`sys.path`, and import its `conftest` fixtures in the site's `tests/deploy/conftest.py`:
+A site's own tests reuse the fixtures. The site's `tests/deploy/conftest.py` puts
+`prefect-swarm-data-platform/tests/deploy` on `sys.path` and re-exports the harness. The session
+fixtures are shared, so one target serves both suites:
 
 ```python
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "prefect-swarm-data-platform" / "tests" / "deploy"))
-from conftest import *  # noqa: E402,F403  (target, ci_config, ...)
+from harness import *  # noqa: E402,F403  (target, ci_config, ...)
 ```
+
+The site's tests import the platform's helpers the same way, for example
+`from helpers import swarm` and `from helpers.secrets import set_ci_env`.
 
 Number the site's tests after the platform's tests, so they run on the deployed target
 (`pytest.mark.order`).
