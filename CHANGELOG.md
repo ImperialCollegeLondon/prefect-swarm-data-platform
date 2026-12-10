@@ -15,8 +15,7 @@ First public release, extracted from an in-house platform and made generic:
   `app-<app>-stage1` and `app-<app>-post-deploy`.
 - Homepage apps from `config/homepage/apps.json` plus `apps.d/*.json`. Branding comes from
   settings, with a neutral login theme.
-- Optional add-ons through settings: API keys, Files (heliopuddle), a published database port,
-  and legacy run links.
+- Optional add-ons through settings: API keys, Files (heliopuddle) and a published database port.
 - `start.sh` refuses development secrets outside `dev` and `ci`, and secrets stay off command
   lines and out of logs.
 - Docs site, docs completeness tests, and the docker-in-docker deploy tests.

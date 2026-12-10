@@ -96,8 +96,7 @@ ENV_NAME=production START_TYPE=config ./start.sh                              # 
 | `docker-compose.apikey.yml` | `APIKEY_AUTH_ENABLED=true`: the `apikey-auth` service and the `apikey` middleware |
 | `docker-compose.files.yml` | `FILES_ENABLED=true`: Files (heliopuddle) |
 | `docker-compose.db-port.yml` | `DB_PUBLISH_PORT` is set: Postgres published on that host port |
-| `docker-compose.legacy-run-links.yml` | `PREFECT_LEGACY_RUN_LINKS=true`: old `/runs/...` links redirect into the shell |
-| each file in `EXTRA_COMPOSE_FILES` | always (space separated paths in the bundle); a missing file fails the deploy |
+| each file in `EXTRA_COMPOSE_FILES` | always (space separated paths in the bundle); a missing file fails the deploy. Only `docker-compose*.yml` files at the top of your site (and the bundled folders: `config`, `env`, ...) are in the bundle, so keep compose overlays there |
 
 An extra compose file can add services or change the platform's services, because Docker merges
 the files in order. Its variables come from the platform scope. Some common uses:
@@ -136,7 +135,7 @@ failing command fails the deploy.
 | Hook | Runs | As | Settings loaded |
 | --- | --- | --- | --- |
 | `post-install-platform` | in `install-platform.sh`, after the files are installed in `APP_DIR` and the platform folders exist, before the swarm labels, backup and start | root | platform |
-| `pre-start` | in `start.sh`, after the certificate check and image pull, before `docker stack deploy` | `DEPLOY_USER` | platform |
+| `pre-start` | in `start.sh`, after the certificate check and image pull, before `docker stack deploy`. When `install-platform.sh` has to start the database alone first (to restore it), `start.sh` runs twice, and so does this hook | `DEPLOY_USER` | platform |
 | `post-start` | at the end of a full `start.sh`, after Keycloak, pgAdmin and the work pool are configured | `DEPLOY_USER` | platform |
 | `keycloak` | inside `kc-admin.sh configure` (in a Keycloak container), after the platform's clients exist | root in the container | the `KEYCLOAK_PASSTHROUGH_VARS` and the platform's Keycloak settings |
 | `app-<app>-stage1` | in `install-app.sh <app>` stage 1, after the users and data folders are created | root | app `<app>` |
@@ -167,6 +166,11 @@ ensure_service_client "$MY_PIPELINE_CLIENT_ID" "prefect-user,hp-writer:myproject
 ```
 
 The hook runs on every platform start, so it must be idempotent. The `ensure_*` functions are.
+It is sourced straight into `kc-admin.sh`, which runs with `set -euo pipefail`: an unset
+variable or a failing command stops the Keycloak configuration and fails the start. Do not
+`exit` from it or change the shell options. Pass secrets to `kc` the way `ensure_client` does,
+as JSON on stdin (`-f -`), not as `-s secret=...` arguments, which other users of the host can
+see with `ps`.
 
 ## Homepage apps
 

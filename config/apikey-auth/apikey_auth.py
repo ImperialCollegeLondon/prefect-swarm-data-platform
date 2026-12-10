@@ -49,6 +49,17 @@ log = logging.getLogger("apikey-auth")
 # sha256(Authorization header) -> (expires_at, status, identity-or-None)
 _cache = {}
 _cache_lock = threading.Lock()
+# entries kept at most, so many distinct (wrong) credentials cannot use up the memory
+CACHE_MAX_ENTRIES = 10000
+
+
+def _store(cache_key, entry, now):
+    """Cache an entry (under _cache_lock): drop expired ones first, then the oldest when full."""
+    for k in [k for k, v in _cache.items() if v[0] <= now]:
+        del _cache[k]
+    while len(_cache) >= CACHE_MAX_ENTRIES:
+        del _cache[next(iter(_cache))]
+    _cache[cache_key] = entry
 
 
 class AuthFailed(Exception):
@@ -125,13 +136,10 @@ def authenticate(header):
         identity = _exchange(client_id, secret)
     except AuthFailed as e:
         with _cache_lock:
-            _cache[cache_key] = (now + NEGATIVE_CACHE_SECONDS, e.status, None)
+            _store(cache_key, (now + NEGATIVE_CACHE_SECONDS, e.status, None), now)
         raise
     with _cache_lock:
-        # drop expired entries so the cache cannot grow without bound
-        for k in [k for k, v in _cache.items() if v[0] <= now]:
-            del _cache[k]
-        _cache[cache_key] = (identity["expires_at"], 200, identity)
+        _store(cache_key, (identity["expires_at"], 200, identity), now)
     return identity
 
 

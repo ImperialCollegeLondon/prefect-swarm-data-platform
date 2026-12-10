@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
 """Set KEY=VALUE in a settings file, for deploy workflows that write an environment's settings.
 
-    python deploy/set_env_var.py FILE KEY VALUE
-    python deploy/set_env_var.py deploy/envs/production/platform POSTGRES_PASSWORD "$POSTGRES_PASSWORD"
+    python3 deploy/set_env_var.py FILE KEY            # the value of the environment variable KEY
+    python3 deploy/set_env_var.py FILE KEY VALUE
+    POSTGRES_PASSWORD=... python3 deploy/set_env_var.py deploy/envs/production/platform POSTGRES_PASSWORD
 
-FILE gets .env appended unless it ends with it, and is created (with its folder) if missing.
-An existing KEY=... line is replaced, otherwise the line is appended. An empty or missing VALUE
-(an unset GitHub variable) changes nothing, so the file's default stays.
+FILE gets .env appended unless it ends with it, and is created (with its folder, readable by its
+owner only) if missing. An existing KEY=... line is replaced, otherwise the line is appended. An
+empty value (an unset GitHub variable) changes nothing, so the file's default stays.
 
 The files are sourced by bash (lib/env.sh), so the value is written so bash reads it back exactly:
 plain values (letters, digits and -_.:/,+@%=) as they are, anything else in single quotes, with
 any ' inside escaped. Nothing in a value is ever expanded or run when the file is sourced. A
 value already wrapped in a pair of quotes ("..." or '...') has them taken off first, as bash
 would have done.
-Pass secrets through the workflow's env: (VALUE "$MY_SECRET"), never ${{ secrets.X }} inline in
-the script. The value is never printed.
+Pass secrets through the workflow's env: and leave VALUE out, so the secret is read from the
+environment and is never on a command line (where other users of the machine could see it in
+ps); never ${{ secrets.X }} inline in the script. The value is never printed. Python 3.6+.
 """
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -59,18 +62,20 @@ def set_env_var(filename: str, key: str, value: str) -> str:
         if lines and not lines[-1].endswith("\n"):
             lines[-1] += "\n"
         lines.append(line)
-    path.write_text("".join(lines))
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("".join(lines))
     path.chmod(0o600)
     return "updated" if found else "set"
 
 
-def main(argv: list[str]) -> int:
-    # an unquoted empty workflow variable leaves the value out altogether
+def main(argv):
+    # no VALUE: the environment variable of the same name
     if len(argv) == 3:
-        argv = [*argv, ""]
+        argv = list(argv) + [os.environ.get(argv[2], "")]
     if len(argv) != 4:
         print(__doc__.strip().splitlines()[0])
-        print("usage: set_env_var.py FILE KEY VALUE")
+        print("usage: set_env_var.py FILE KEY [VALUE]")
         return 2
     _, filename, key, value = argv
     try:

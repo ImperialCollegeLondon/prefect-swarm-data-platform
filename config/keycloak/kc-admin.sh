@@ -27,6 +27,25 @@ function kc
     "$KCADM" "$@" --config "$KCADM_CONFIG"
 }
 
+# A bash string as a JSON string. Secrets go to kcadm as JSON on stdin (-f -), never as
+# arguments, which anyone on the host can read with ps.
+function json_string
+{
+    local s=$1
+    s=${s//\\/\\\\}
+    s=${s//\"/\\\"}
+    printf '"%s"' "$s"
+}
+
+# Set a user's password (not temporary), by username.
+function set_password
+{
+    local username=$1 password=$2 id
+    id=$(find_id username "$username" users -r "$REALM" -q username="$username" -q exact=true)
+    kc update "users/$id/reset-password" -r "$REALM" -n -f - \
+        <<< "{\"type\":\"password\",\"temporary\":false,\"value\":$(json_string "$password")}"
+}
+
 function log
 {
     echo "[kc-admin] $*" >&2
@@ -35,13 +54,14 @@ function log
 function login
 {
     local tries=0
-    until kc config credentials --server "$KC_URL" --realm master \
-            --user "$KEYCLOAK_ADMIN_USER" --password "$KEYCLOAK_ADMIN_PASSWORD" >/dev/null 2>&1; do
+    # the password through the environment (KC_CLI_PASSWORD), not the command line
+    until KC_CLI_PASSWORD=$KEYCLOAK_ADMIN_PASSWORD kc config credentials --server "$KC_URL" --realm master \
+            --user "$KEYCLOAK_ADMIN_USER" >/dev/null 2>&1; do
         tries=$((tries + 1))
         if [ $tries -ge "${KC_LOGIN_RETRIES:-30}" ]; then
             log "ERROR: could not log in to keycloak at $KC_URL as $KEYCLOAK_ADMIN_USER"
-            kc config credentials --server "$KC_URL" --realm master \
-                --user "$KEYCLOAK_ADMIN_USER" --password "$KEYCLOAK_ADMIN_PASSWORD"
+            KC_CLI_PASSWORD=$KEYCLOAK_ADMIN_PASSWORD kc config credentials --server "$KC_URL" --realm master \
+                --user "$KEYCLOAK_ADMIN_USER"
             exit 1
         fi
         log "waiting for keycloak admin API at $KC_URL ($tries)..."
@@ -208,9 +228,12 @@ function ensure_client
           -s clientAuthenticatorType=client-secret -s implicitFlowEnabled=false
           -s directAccessGrantsEnabled=false)
     if [ -n "$secret" ]; then
-        args+=(-s secret="$secret")
+        # merged over the client as it is, with the secret from stdin
+        kc update "clients/$id" -r "$REALM" -m -f - "${args[@]}" "$@" >&2 \
+            <<< "{\"secret\":$(json_string "$secret")}"
+    else
+        kc update "clients/$id" -r "$REALM" "${args[@]}" "$@" >&2
     fi
-    kc update "clients/$id" -r "$REALM" "${args[@]}" "$@" >&2
     echo "$id"
 }
 
@@ -338,8 +361,7 @@ function ensure_platform_admin
         id=$(kc create users -r "$REALM" -i -s username="$PLATFORM_ADMIN_USER" -s enabled=true \
             -s email="$PLATFORM_ADMIN_EMAIL" -s emailVerified=true \
             -s firstName=Platform -s lastName=Administrator)
-        kc set-password -r "$REALM" --username "$PLATFORM_ADMIN_USER" \
-            --new-password "$PLATFORM_ADMIN_PASSWORD"
+        set_password "$PLATFORM_ADMIN_USER" "$PLATFORM_ADMIN_PASSWORD"
     fi
     # the email is how pgAdmin knows them, so keep it as configured
     kc update "users/$id" -r "$REALM" -s email="$PLATFORM_ADMIN_EMAIL" -s emailVerified=true
@@ -361,10 +383,9 @@ function ensure_initial_user
     else
         log "creating initial user $KEYCLOAK_INITIAL_USER"
         kc create users -r "$REALM" -s username="$KEYCLOAK_INITIAL_USER" -s enabled=true \
-            -s email="$KEYCLOAK_INITIAL_USER@${KEYCLOAK_INITIAL_USER_EMAIL_DOMAIN:-example.org}" \
+            -s email="$KEYCLOAK_INITIAL_USER@example.org" \
             -s emailVerified=true -s firstName="$KEYCLOAK_INITIAL_USER" -s lastName=user
-        kc set-password -r "$REALM" --username "$KEYCLOAK_INITIAL_USER" \
-            --new-password "$KEYCLOAK_INITIAL_USER_PASSWORD"
+        set_password "$KEYCLOAK_INITIAL_USER" "$KEYCLOAK_INITIAL_USER_PASSWORD"
     fi
     if [ -n "${KEYCLOAK_INITIAL_USER_ROLES:-}" ]; then
         local args=() role

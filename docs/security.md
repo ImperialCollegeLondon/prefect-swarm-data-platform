@@ -42,9 +42,9 @@ when those accounts are first created, so change them in Keycloak afterwards.
    Keycloak service-account client. Its id and secret are sent as HTTP Basic auth:
 
     ```bash
-    cd $PLATFORM_SHARED_STORAGE_ON_HOST/app
-    sudo -u appuser ./keycloak.sh create-api-client my-ci-runner prefect-user   # prints the secret
-    sudo -u appuser ./keycloak.sh delete-api-client my-ci-runner                # revokes it
+    app=$PLATFORM_SHARED_STORAGE_ON_HOST/app     # only the deploy user can open it
+    sudo -u appuser $app/keycloak.sh create-api-client my-ci-runner prefect-user   # prints the secret
+    sudo -u appuser $app/keycloak.sh delete-api-client my-ci-runner                # revokes it
 
     export PREFECT_API_URL=https://$PLATFORM_HOST_NAME/pipelines/api
     export PREFECT_API_AUTH_STRING="my-ci-runner:<secret>"
@@ -107,26 +107,45 @@ host.
   `ALLOW_DEFAULT_SECRETS=true` overrides the check; never set it for a reachable server.
 - **The bundle** holds the environment's secrets. It is readable by its owner only, on your
   machine and on the server. It is removed after every deploy, even a failed one. The installed
-  copy in `APP_DIR` is readable by `DEPLOY_USER` only.
+  copy in `APP_DIR` is readable by `DEPLOY_USER` only. Each platform deploy archives the
+  previous `APP_DIR`, settings included, to a new `/tmp/<PROJECT_NAME>-<date>-...` folder only
+  root can read; remove old ones (or let the server's `/tmp` cleanup do it).
 - **App deploy containers get no platform secret.** They get only the shared settings and their
   own app's settings (see
   [the deploy container's environment](deploying-flows.md#the-deploy-containers-environment)).
   Flow runs get only their deployment's job variables, so keep secrets in Prefect blocks.
 - **Never on a command line.** Passwords go to containers by name (`-e NAME`) or in env files.
   Registry tokens are passed with `--password-stdin`, and as swarm secrets for the services that
-  pull images on every node. Database passwords go to `psql` through `\getenv`.
+  pull images on every node. Database passwords go to `psql` through `\getenv`. Keycloak's
+  admin CLI gets the admin password through `KC_CLI_PASSWORD`, and client secrets and user
+  passwords as JSON on stdin.
 - **Deploy workflows** should pass secrets to steps through `env:`, never `${{ secrets.X }}`
-  inline in a script, and write them with `deploy/set_env_var.py`. That script never prints a
-  value and quotes it so it is never executed. The examples in `examples/github-actions` do this.
+  inline in a script, and write them with `deploy/set_env_var.py FILE NAME`, which reads the
+  value from the environment variable `NAME`, so it is never on a command line. That script
+  never prints a value and quotes it so it is never executed. The examples in `examples/github-actions` do this.
 
 ## Things to be aware of
+
+- **Deploying is root.** The ssh account's sudo rule runs the bundle's work script as root, and
+  stage 1 of an app deploy sources the app's settings as root. So anyone who can change what
+  goes into a bundle can run anything as root on the servers: your site's `hooks/`,
+  `deploy/scripts`, settings files (including an app's `APP_DEPLOY_VOLUMES`, which could mount
+  the platform's settings or the Docker socket into the deploy container), and the deploy
+  workflow itself. Protect the site repository, its deploy workflows and their GitHub
+  Environments accordingly. "App deploy containers get no platform secret" holds for what the
+  platform passes them, not against a site that mounts more in.
+- **Secrets in service definitions.** Platform secrets are in the swarm services' environment,
+  so `docker service inspect` shows them. Anyone in the `docker` group is effectively root
+  anyway, so give that group to nobody who should not see them.
+- **Registry logins stay.** `docker login` as `DEPLOY_USER` leaves the registry token in that
+  user's `~/.docker/config.json` between deploys, readable only by it (and root).
 
 - **The Docker socket** is mounted into `reverse-proxy` (Traefik reads service labels),
   `prefect-worker` (it starts flow run containers), `gantry` and `cronjob`. Anyone who controls
   one of these containers controls the host's Docker. That includes anyone who can deploy a
   flow, because a flow's image and job variables decide what the worker starts. Only give
   `prefect-user` to people you would trust with the servers.
-- **Automatic updates.** Every Wednesday at 07:00, gantry updates services whose image tag points
+- **Automatic updates.** Every Wednesday at 00:07 UTC, gantry updates services whose image tag points
   at a new image, and watchtower updates containers labelled for it. Several images use moving
   tags (`latest`, `KEYCLOAK_IMAGE_TAG=latest`, `OAUTH2_PROXY_IMAGE_TAG=latest-alpine`,
   pgAdmin, swarm-cronjob). Pin them in your settings, or with an overlay, if you need repeatable

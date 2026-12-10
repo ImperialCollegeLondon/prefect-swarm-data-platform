@@ -133,13 +133,23 @@ function backup_databases
     # this deploy's own SKIP_BACKUP (app or shared settings, e.g. a workflow's input) wins over
     # the platform's
     local skip=${SKIP_BACKUP:-0}
+    if [ "$skip" = 1 ]; then
+        echo "Skipping the database backup (SKIP_BACKUP=1)"
+        return
+    fi
     (
+        # the platform's own settings, with its secrets, are the installed ones: this bundle's
+        # platform settings only say where the platform is installed (PLATFORM_SHARED_STORAGE_ON_HOST)
         load_env "$WORK_DIR" "$ENV_NAME" platform >/dev/null
-        if [ -r "$APP_DIR/lib/env.sh" ] && [ -r "$APP_DIR/env/platform.env" ]; then
-            echo "Using the installed platform settings in $APP_DIR for the backup"
-            load_env "$APP_DIR" "$ENV_NAME" platform >/dev/null
+        if [ ! -r "$APP_DIR/lib/env.sh" ] || [ ! -r "$APP_DIR/env/platform.env" ]; then
+            echo "ERROR: no installed platform in $APP_DIR to back up. Deploy the platform first, set"
+            echo "PLATFORM_SHARED_STORAGE_ON_HOST in deploy/envs/$ENV_NAME/platform.env to where it is installed,"
+            echo "or skip the backup with SKIP_BACKUP=1"
+            exit 1
         fi
-        SKIP_BACKUP=$skip bash "$WORK_DIR/scripts/db_backup.sh"
+        echo "Using the installed platform settings in $APP_DIR for the backup"
+        load_env "$APP_DIR" "$ENV_NAME" platform >/dev/null
+        SKIP_BACKUP=0 bash "$WORK_DIR/scripts/db_backup.sh"
     )
 }
 

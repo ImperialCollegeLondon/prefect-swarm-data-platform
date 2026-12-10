@@ -72,7 +72,7 @@ App deploy containers never get these.
 | --- | --- | --- |
 | `PLATFORM_NAME` | `Data Platform` | Shown in the sidebar, on pgAdmin's sign-in button, and as the self-signed certificate's organisation |
 | `PLATFORM_TITLE` | `Data Platform` | The browser tab title |
-| `HOMEPAGE_HEADING` | `Mission control for` | Home page heading |
+| `HOMEPAGE_HEADING` | `A home for` | Home page heading |
 | `HOMEPAGE_HEADING_HIGHLIGHT` | `your data` | Its highlighted second part |
 | `HOMEPAGE_FOOTER` | (empty) | Plain text at the foot of the home page |
 | `HOMEPAGE_BACKGROUND` | (empty) | A JPEG behind the home page: a path inside `config/keycloak/themes`. Empty: a plain background. |
@@ -94,7 +94,6 @@ App deploy containers never get these.
 | `PREFECT_SERVER_SERVICES_MAX_REPLICAS_PER_NODE` | `1` | Their maximum per node |
 | `PREFECT_WORKER_FLOW_LIMIT` | `5` | Concurrent flow runs per main worker (queues `default`, `high-priority`, `low-small`) |
 | `PREFECT_WORKER_FLOW_LIMIT_LOW` | `1` | Concurrent flow runs per low-priority worker (queue `low-big`) |
-| `PREFECT_LEGACY_RUN_LINKS` | `false` | `true` redirects old `/runs/...` links (from before Prefect moved under `PREFECT_PATH`) into the shell |
 
 ### Reverse proxy and TLS
 

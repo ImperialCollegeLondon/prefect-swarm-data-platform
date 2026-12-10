@@ -3,9 +3,11 @@
 This is the ONLY runtime-divergent code in the harness. Everything else (the image, the
 deploy flow, the assertions) is identical whether we run under sysbox or privileged.
 
-  * sysbox (``--runtime=sysbox-runc``): unprivileged, used in CI on modern kernels.
-  * privileged (``--privileged --cgroupns=host`` + tmpfs): fallback for hosts where
-    sysbox is unavailable or broken (e.g. WSL2 kernel 5.15, this dev box).
+  * privileged (``--privileged`` + tmpfs): what CI uses (DIND_RUNTIME=privileged), and the
+    auto-detected choice when sysbox is not installed.
+  * sysbox (``--runtime=sysbox-runc``): unprivileged, picked by auto-detection when installed,
+    but it cannot run this platform (a user-namespaced dockerd cannot program IPVS for swarm
+    service VIPs, see docs/testing.md).
 
 Override the auto-detection with ``DIND_RUNTIME=sysbox|privileged|auto``.
 """
@@ -55,7 +57,7 @@ def run_flags(runtime, name, ssh_port):
         common += ["-p", "80:80", "-p", "443:443"]
     if runtime == "sysbox":
         return common + ["--runtime=sysbox-runc"]
-    # privileged fallback. Notes, each learned the hard way on this WSL2 (cgroup v1) box:
+    # privileged. Notes, each learned the hard way on a WSL2 (cgroup v1) host:
     #   * Use the DEFAULT (private) cgroup namespace, NOT --cgroupns=host, and do NOT bind
     #     /sys/fs/cgroup. With --cgroupns=host the inner swarm cannot apply CPU CFS quotas
     #     ("NanoCPUs can not be set ... cgroup is not mounted") and every service is Rejected,

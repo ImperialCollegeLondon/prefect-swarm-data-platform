@@ -67,9 +67,6 @@ function select_compose_files
         echo "Publishing the database on host port $DB_PUBLISH_PORT (docker-compose.db-port.yml)"
         COMPOSE_FILES+=("docker-compose.db-port.yml")
     fi
-    if is_true "$PREFECT_LEGACY_RUN_LINKS"; then
-        COMPOSE_FILES+=("docker-compose.legacy-run-links.yml")
-    fi
     local extra
     for extra in $EXTRA_COMPOSE_FILES; do
         if [ ! -f "$extra" ]; then

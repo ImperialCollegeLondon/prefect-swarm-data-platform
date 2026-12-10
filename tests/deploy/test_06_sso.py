@@ -641,28 +641,20 @@ def test_shell_can_check_and_renew_the_sign_in(target, sso):
 
 
 @pytest.mark.timeout(300)
-def test_prefect_pages_and_old_run_links_open_in_the_shell(target, sso):
+def test_prefect_pages_open_in_the_shell(target, sso):
     """Prefect opened as a page goes into the shell (which handles the sign-in ending); the shell's
-    own frames, the API and the CLI are not redirected. Old /runs/... links (from before Prefect
-    moved under PREFECT_PATH) open the run in the shell, when PREFECT_LEGACY_RUN_LINKS is on."""
-    if not _enabled(target.config["raw"], "PREFECT_LEGACY_RUN_LINKS"):
-        pytest.skip("PREFECT_LEGACY_RUN_LINKS is off in this environment")
+    own frames, the API and the CLI are not redirected."""
     hosts = sso["hosts"]
     prefect_path = target.config["raw"]["PREFECT_PATH"]
     shell_prefect = f"{hosts.homepage}/app{prefect_path}"
-    page, frame, no_header, api, old_link, old_http = probe(target, sso, [
+    page, frame, no_header, api = probe(target, sso, [
         {"kind": "request", "url": f"{hosts.prefect}/runs?x=1", "headers": {"Sec-Fetch-Dest": "document"}},
         {"kind": "request", "url": f"{hosts.prefect}/runs?x=1", "headers": {"Sec-Fetch-Dest": "iframe"}},
         {"kind": "request", "url": f"{hosts.prefect}/runs?x=1"},
         {"kind": "request", "url": f"{hosts.prefect}/api/health", "headers": {"Sec-Fetch-Dest": "document"}},
-        {"kind": "request", "url": f"{hosts.homepage}/runs/flow-run/abc-123"},
-        {"kind": "request", "url": f"http://{hosts.platform}/runs/flow-run/abc-123"},
     ])
     assert page["status"] in (302, 307) and page["location"] == f"{shell_prefect}/runs?x=1", page
     # not redirected: the usual sign in (frames, other clients) and a plain 401 for the API
     for r in (frame, no_header):
         assert r["status"] == 302 and r["location"].startswith(hosts.login_url_prefix), r
     assert api["status"] == 401, api
-    assert old_link["status"] in (302, 307) and old_link["location"] == f"{shell_prefect}/runs/flow-run/abc-123", old_link
-    # the http links in old messages go to https first, then to the shell
-    assert old_http["status"] in (301, 308) and old_http["location"] == f"{hosts.homepage}/runs/flow-run/abc-123", old_http

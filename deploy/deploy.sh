@@ -22,7 +22,7 @@ set -e
 #                for /tmp/deploy-<PROJECT_NAME>/work.sh, unless USE_SUDO=false
 #   PORT         ssh port (default 22)
 #   KEYFILE      ssh private key
-#   ENVIRONMENT  environment name: deploy/envs/<ENVIRONMENT> (default dev)
+#   ENVIRONMENT  environment name: deploy/envs/<ENVIRONMENT> (required: dev, production, ...)
 #   OVERLAY_DIR  a site's own files to deploy on top of these (optional)
 #   TMP_DIR      the remote bundle directory (default /tmp/deploy-<PROJECT_NAME>)
 #   BUNDLE_ONLY  a local folder: only build the bundle into it (no ssh), to inspect it or to
@@ -31,7 +31,7 @@ set -e
 PLATFORM_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OVERLAY_DIR=${OVERLAY_DIR:-}
 SERVER=${SERVER:-root@localhost}
-ENVIRONMENT=${ENVIRONMENT:-dev}
+ENVIRONMENT=${ENVIRONMENT:-}
 PORT=${PORT:-22}
 USE_SUDO=${USE_SUDO:-true}
 WORKSCRIPT=${1:-install-platform.sh}
@@ -54,6 +54,12 @@ function run
 
 function check_args
 {
+    # no default: deploying an environment by mistake as "dev" would skip start.sh's check for
+    # the insecure development secrets
+    if [ -z "$ENVIRONMENT" ]; then
+        echo "ERROR: set ENVIRONMENT, the environment to deploy (deploy/envs/<ENVIRONMENT>)"
+        exit 1
+    fi
     if ! [[ "$ENVIRONMENT" =~ ^[A-Za-z0-9_-]+$ ]]; then
         echo "ERROR: ENVIRONMENT '$ENVIRONMENT' must be letters, digits, - and _"
         exit 1
@@ -138,7 +144,10 @@ function build_bundle
 function copy_files_to_target
 {
     echo -e "\nLogin to $SERVER on port $PORT and create a fresh tmp directory $TMP_DIR"
-    run ssh "${SSH_OPTS[@]}" "$SERVER" "umask 077 && rm -rf $(printf '%q' "$TMP_DIR") && mkdir -p $(printf '%q' "$TMP_DIR")"
+    # A fresh directory only this ssh user can write to: mkdir without -p fails if anything
+    # (another local user's directory, say) took the predictable path after the rm, and then
+    # nothing is copied or run.
+    run ssh "${SSH_OPTS[@]}" "$SERVER" "rm -rf $(printf '%q' "$TMP_DIR") && mkdir -m 700 $(printf '%q' "$TMP_DIR")"
     REMOTE_CREATED=true
 
     echo -e "\nCopying the bundle to $SERVER at path $TMP_DIR with ssh"
@@ -178,7 +187,13 @@ trap cleanup EXIT
 if [ -n "${BUNDLE_ONLY:-}" ]; then
     check_args
     build_bundle
+    # --delete below empties the folder: only into a new or empty one, or an earlier bundle
+    if [ -d "$BUNDLE_ONLY" ] && [ -n "$(ls -A "$BUNDLE_ONLY")" ] && [ ! -f "$BUNDLE_ONLY/work.sh" ]; then
+        echo "ERROR: BUNDLE_ONLY=$BUNDLE_ONLY is not empty and holds no earlier bundle: choose a new folder"
+        exit 1
+    fi
     mkdir -p "$BUNDLE_ONLY"
+    chmod 700 "$BUNDLE_ONLY"
     rsync -a --delete "$STAGING/" "$BUNDLE_ONLY/"
     # the same layout as on a server, so `sudo $BUNDLE_ONLY/work.sh $ENVIRONMENT` installs locally
     cp "$STAGING/scripts/$WORKSCRIPT" "$BUNDLE_ONLY/work.sh"

@@ -6,6 +6,7 @@ before any test runs and restores it on teardown, so anything written here is dr
 session (no secrets left behind).
 """
 
+import os
 import subprocess
 import sys
 
@@ -18,7 +19,9 @@ def set_ci_env(key, value, scope="platform", app=None):
     relative = f"apps/{app}.env" if scope == "app" else f"{scope}.env"
     path = env_file(relative)
     subprocess.run(
-        [sys.executable, str(REPO_ROOT / "deploy" / "set_env_var.py"), str(path), key, value or ""],
+        # the value through the environment, as the workflows pass it, never the command line
+        [sys.executable, str(REPO_ROOT / "deploy" / "set_env_var.py"), str(path), key],
+        env={**os.environ, key: value or ""},
         check=True,
         capture_output=True,
         text=True,

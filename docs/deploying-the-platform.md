@@ -18,9 +18,20 @@ Swarm needs these ports open between the nodes:
 - 7946/tcp and 7946/udp (node discovery)
 - 4789/udp (overlay network traffic)
 
-Set `SWARM_NODES` to the node names. `install-platform.sh` labels the node it runs on
-`primary=true`. The database, Redis, pgAdmin and Files are placed on that node, because their
-data lives in folders on it.
+Set `SWARM_NODES` to the node names, as `docker node ls` shows them. `install-platform.sh` labels
+the node it runs on `primary=true`. The database, Redis, pgAdmin and Files are placed on that
+node, because their data lives in folders on it.
+
+The other services may run on any node, and some of them also mount folders under
+`PLATFORM_SHARED_STORAGE_ON_HOST`: Traefik, Keycloak (the login theme), the homepage and the
+Prefect server (configuration, and the server's own files). With more than one node,
+`PLATFORM_SHARED_STORAGE_ON_HOST` must be storage that every node mounts at the same path, such
+as an NFS share, or those services fail on the nodes without it.
+
+The Prefect server and worker settings default to several replicas, at most one per node
+(`PREFECT_SERVER_REPLICAS=2`, `PREFECT_WORKER_REPLICAS=3`). On fewer nodes the extra replicas
+stay pending. Set the replicas to your node count, or set the `*_MAX_REPLICAS_PER_NODE` settings
+to `0` (no limit), as the [quick start](quick-start.md) does for one machine.
 
 Each server also needs:
 
@@ -117,7 +128,8 @@ Running as root, `install-platform.sh` takes these steps:
 5. Runs `hooks/post-install-platform.sh`.
 6. Labels the swarm nodes.
 7. Backs up the databases, unless `SKIP_BACKUP=1`.
-8. [Restores](#restore) empty databases.
+8. [Restores](#restore) empty databases. If the database service is not running yet, it is
+   started on its own first (`START_TYPE=db ./start.sh`).
 9. Runs `start.sh` as `DEPLOY_USER`.
 
 `start.sh` takes these steps:
@@ -130,7 +142,7 @@ Running as root, `install-platform.sh` takes these steps:
 6. Waits for the database and Prefect.
 7. Creates the Keycloak, Files and `APP_DATABASES` databases and roles.
 8. Configures Keycloak (`keycloak.sh configure`) and pgAdmin.
-9. Creates the work pool.
+9. Creates the work pool and the work queues the workers poll.
 10. Runs `hooks/post-start.sh`.
 
 To see the exact stack a deploy would run without changing anything, run
@@ -148,7 +160,9 @@ is a documented example workflow to copy into your site repository. It takes the
 4. Runs `deploy.sh`.
 5. Removes the key, even when the deploy fails.
 
-`set_env_var.py FILE KEY VALUE` sets one variable in a settings file:
+`set_env_var.py FILE KEY` sets one variable in a settings file, to the value of the
+environment variable `KEY` (`set_env_var.py FILE KEY VALUE` gives the value itself, for
+values that are not secret):
 
 - It quotes the value safely, so a value is never executed when the file is sourced.
 - It skips empty values, so the defaults apply.
@@ -202,8 +216,8 @@ Keycloak's database holds your users and clients, so include it.
 ## Stopping
 
 ```bash
-cd $PLATFORM_SHARED_STORAGE_ON_HOST/app
-sudo -u appuser ENV_NAME=production ./stop.sh
+# the installed app folder can only be opened by the deploy user, so run the script by its path
+sudo -u appuser ENV_NAME=production $PLATFORM_SHARED_STORAGE_ON_HOST/app/stop.sh
 ```
 
 `stop.sh` removes the stack. The data folders, databases and backups are kept.

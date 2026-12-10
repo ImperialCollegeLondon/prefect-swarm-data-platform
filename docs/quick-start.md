@@ -5,8 +5,9 @@ example flows. This takes about 15 minutes, mostly spent pulling images.
 
 You need:
 
-- A recent Docker Engine (the tests use Docker 29), with your user able to run `docker`.
-- `bash`, `rsync` and `sudo`.
+- A recent Docker Engine with the Compose plugin (`docker compose version`; the tests use
+  Docker 29), with your user able to run `docker`.
+- `bash`, `rsync`, `sudo` and `python3`.
 - About 4 CPUs and 8 GB of memory free.
 - A clone of this repository.
 
@@ -17,14 +18,48 @@ docker swarm init          # once; prints a join token for other nodes, which yo
 docker node ls             # one node, Leader
 ```
 
-## 2. Install and start the platform
+## 2. Settings for one machine
+
+Every environment has a folder of settings, `deploy/envs/<environment>`. Create `dev`, with
+settings for a single node and the database of the example app:
+
+```bash
+mkdir -p deploy/envs/dev/apps
+cat > deploy/envs/dev/platform.env <<'EOF'
+# one node: one replica of each Prefect service, and no limit per node
+PREFECT_SERVER_REPLICAS=1
+PREFECT_WORKER_REPLICAS=1
+PREFECT_SERVER_MAX_REPLICAS_PER_NODE=0
+PREFECT_WORKER_MAX_REPLICAS_PER_NODE=0
+PREFECT_SERVER_SERVICES_MAX_REPLICAS_PER_NODE=0
+# the example app's database: start.sh creates it
+APP_DATABASES=HELLO_DATABASE_USER:HELLO_DATABASE_PASSWORD:HELLO_DATABASE_NAME
+HELLO_DATABASE_USER=hello
+HELLO_DATABASE_PASSWORD=hello-dev-password
+HELLO_DATABASE_NAME=hello
+DBS_TO_BACKUP=prefect,keycloak,hello
+EOF
+cat > deploy/envs/dev/apps/hello.env <<'EOF'
+APP_IMAGE_TAG=local-dev
+HELLO_DATABASE_PASSWORD=hello-dev-password
+EOF
+```
+
+If `docker node ls` shows a node name other than this machine's host name (Docker Desktop's
+node is `docker-desktop`), also add `SWARM_NODES=<that name>` to `platform.env`.
+
+`deploy/envs/dev` is git-ignored. Keep it that way, because a real environment's folder holds
+secrets.
+
+## 3. Install and start the platform
 
 `deploy.sh` normally copies a bundle to a server over ssh. On your own machine, build the bundle
-into a folder and run its work script yourself:
+into a new folder and run its work script yourself:
 
 ```bash
 BUNDLE_ONLY=/tmp/platform-bundle ENVIRONMENT=dev deploy/deploy.sh
 sudo /tmp/platform-bundle/work.sh dev
+rm -rf /tmp/platform-bundle       # it holds the environment's settings
 ```
 
 `work.sh` (`install-platform.sh`) does these steps:
@@ -40,7 +75,7 @@ The first run pulls a few GB of images and takes several minutes. It is done whe
 The `dev` environment uses the insecure development secrets from `env/platform.env`, such as
 `admin`/`admin`. Never expose it to a network. Any other environment refuses to start with them.
 
-## 3. Sign in
+## 4. Sign in
 
 Open <https://platform.docker.localhost/>. `*.localhost` names resolve to your own machine in
 most browsers. Accept the self-signed certificate warning, then sign in as `admin`, password
@@ -56,38 +91,17 @@ That is the platform admin. It has every role, so you see every app in the sideb
 To trust the certificate instead of accepting the warning, import
 `/srv/swarm-data-platform/platform/certs/tls.crt`. It is its own CA.
 
-## 4. Deploy the example flows
+## 5. Deploy the example flows
 
 The example app in `examples/hello-pipeline` stores its database credentials in a Prefect
-block. Its database must be listed in the platform's `APP_DATABASES`. Create a `dev`
-environment that does both:
+block. Build its image on this machine and deploy the app:
 
 ```bash
-mkdir -p deploy/envs/dev/apps
-cat > deploy/envs/dev/platform.env <<'EOF'
-APP_DATABASES=HELLO_DATABASE_USER:HELLO_DATABASE_PASSWORD:HELLO_DATABASE_NAME
-HELLO_DATABASE_USER=hello
-HELLO_DATABASE_PASSWORD=hello-dev-password
-HELLO_DATABASE_NAME=hello
-DBS_TO_BACKUP=prefect,keycloak,hello
-EOF
-cat > deploy/envs/dev/apps/hello.env <<'EOF'
-APP_IMAGE_TAG=local-dev
-HELLO_DATABASE_PASSWORD=hello-dev-password
-EOF
-```
-
-Redeploy the platform, so that `start.sh` creates the `hello` database. Then build the example
-image and deploy the app:
-
-```bash
-BUNDLE_ONLY=/tmp/platform-bundle ENVIRONMENT=dev deploy/deploy.sh
-sudo /tmp/platform-bundle/work.sh dev
-
 docker build -t hello-pipeline:local-dev examples/hello-pipeline
 
 BUNDLE_ONLY=/tmp/platform-bundle ENVIRONMENT=dev deploy/deploy.sh install-app.sh hello
 sudo /tmp/platform-bundle/work.sh dev hello
+rm -rf /tmp/platform-bundle
 ```
 
 The tag `local-dev` means "built on this server": the deploy never tries to pull it.
@@ -103,11 +117,13 @@ Then [deploy your own flows](deploying-flows.md) the same way.
 ## Stop or remove it
 
 ```bash
-cd /srv/swarm-data-platform/platform/app
-sudo -u appuser ./stop.sh            # removes the stack; databases and settings stay
+# removes the stack; databases and settings stay
+sudo -u appuser /srv/swarm-data-platform/platform/app/stop.sh
 ```
 
 Everything the platform stores is under `/srv/swarm-data-platform`. Delete that folder, after
 `stop.sh`, to start again from nothing.
 
-`deploy/envs/dev` is git-ignored. Keep it that way, because it holds secrets.
+`install-platform.sh` keeps a copy of the previous installation, settings included, in a
+`/tmp/<PROJECT_NAME>-<date>-...` folder only root can read. Delete those when you no longer need
+them.

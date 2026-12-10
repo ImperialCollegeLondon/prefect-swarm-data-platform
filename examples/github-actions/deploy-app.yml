@@ -8,6 +8,9 @@
 # GitHub Environment settings (on top of the ssh ones in deploy-platform.yml):
 #   secrets: HELLO_PACKAGE_KEY (a registry token that can read the image; omit for a public
 #            image) and the app's own secrets, here HELLO_DATABASE_PASSWORD
+# The example's apps/hello/app.env has APP_IMAGE=hello-pipeline, an image built on the server.
+# For your own app, set APP_IMAGE to the image's full path in its registry, e.g.
+# ghcr.io/my-org/my-pipeline, and pass the tag to deploy as image-tag.
 # The app's secrets go into deploy/envs/<env>/apps/hello.env, so only this app's deploy
 # container gets them: never into shared.env (every app) or platform.env.
 name: Deploy hello app
@@ -58,9 +61,10 @@ jobs:
         run: |
           set_env() { python3 prefect-swarm-data-platform/deploy/set_env_var.py "$@"; }
           app="deploy/envs/$ENV_NAME/apps/$APP"
-          set_env "deploy/envs/$ENV_NAME/shared" SKIP_BACKUP "$SKIP_BACKUP"
+          # each value is read from its environment variable, never from the command line
+          set_env "deploy/envs/$ENV_NAME/shared" SKIP_BACKUP
           for name in APP_IMAGE_TAG APP_PACKAGE_KEY HELLO_DATABASE_PASSWORD; do
-            set_env "$app" "$name" "${!name}"
+            set_env "$app" "$name"
           done
 
       - name: Set up ssh

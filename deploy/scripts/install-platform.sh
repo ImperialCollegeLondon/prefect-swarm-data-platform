@@ -71,9 +71,9 @@ function install_app
     echo -e "\nInstalling $PROJECT_NAME to $APP_DIR"
     if [ -d "$APP_DIR" ]; then
          # deploy will delete all files in the app directory that are not in the current folder so backup previous deploy
-        ARCHIVE_FOLDER="/tmp/$PROJECT_NAME-$(date +"%Y%m%d_%H%M")"
+        # a new folder only root can read (it holds the previous settings, secrets included)
+        ARCHIVE_FOLDER=$(mktemp -d "/tmp/$PROJECT_NAME-$(date +"%Y%m%d_%H%M")-XXXXXX")
         echo "Archiving the previous deployment to $ARCHIVE_FOLDER"
-        mkdir -p $ARCHIVE_FOLDER
         run rsync -a $APP_DIR/ $ARCHIVE_FOLDER/
     else
         echo "App directory $APP_DIR does not exist, creating it"

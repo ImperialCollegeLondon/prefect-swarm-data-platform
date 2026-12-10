@@ -11,12 +11,15 @@
 #   secrets: TARGET_SSH_PRIVATE_KEY and every platform secret: POSTGRES_PASSWORD,
 #            PREFECT_DATABASE_PASSWORD, KEYCLOAK_ADMIN_PASSWORD, KEYCLOAK_DATABASE_PASSWORD,
 #            SSO_CLIENT_SECRET, SSO_COOKIE_SECRET, PGADMIN_SSO_CLIENT_SECRET,
-#            PLATFORM_ADMIN_PASSWORD (and the HELIOPUDDLE_* ones with Files enabled)
+#            PLATFORM_ADMIN_PASSWORD, the HELIOPUDDLE_* ones with Files enabled, and the password of
+#            every app database in APP_DATABASES (here the example app's HELLO_DATABASE_PASSWORD:
+#            start.sh creates the role with it, and the app's own deploy gets the same secret)
 #
 # Security notes:
 #   * secrets reach the steps through env:, never as ${{ secrets.X }} inside a script
-#   * set_env_var.py writes them into the environment's settings files without printing them,
-#     quoted so they are never executed when the files are sourced
+#   * set_env_var.py reads each one from its environment variable (never from its command line)
+#     and writes it into the environment's settings files without printing it, quoted so it is
+#     never executed when the files are sourced
 #   * the key and the settings files are removed at the end, whether the deploy worked or not
 name: Deploy platform
 
@@ -68,17 +71,24 @@ jobs:
           SSO_COOKIE_SECRET: ${{ secrets.SSO_COOKIE_SECRET }}
           PGADMIN_SSO_CLIENT_SECRET: ${{ secrets.PGADMIN_SSO_CLIENT_SECRET }}
           PLATFORM_ADMIN_PASSWORD: ${{ secrets.PLATFORM_ADMIN_PASSWORD }}
+          HELIOPUDDLE_DATABASE_PASSWORD: ${{ secrets.HELIOPUDDLE_DATABASE_PASSWORD }}
+          HELIOPUDDLE_SSO_CLIENT_SECRET: ${{ secrets.HELIOPUDDLE_SSO_CLIENT_SECRET }}
+          HELIOPUDDLE_AUTH_SECRET_KEY: ${{ secrets.HELIOPUDDLE_AUTH_SECRET_KEY }}
+          HELLO_DATABASE_PASSWORD: ${{ secrets.HELLO_DATABASE_PASSWORD }}
         run: |
           set_env() { python3 prefect-swarm-data-platform/deploy/set_env_var.py "$@"; }
           shared="deploy/envs/$ENV_NAME/shared"
           platform="deploy/envs/$ENV_NAME/platform"
-          set_env "$shared" PLATFORM_HOST_NAME "$PLATFORM_HOST_NAME"
-          set_env "$shared" SKIP_BACKUP "$SKIP_BACKUP"
+          set_env "$shared" PLATFORM_HOST_NAME
+          set_env "$shared" SKIP_BACKUP
           set_env "$platform" PLATFORM_VERSION "${GITHUB_REF_NAME}-${GITHUB_SHA::7}"
+          # unset ones are skipped, so the defaults apply
           for name in PLATFORM_ADMIN_EMAIL TLS_CERT_FILE TLS_KEY_FILE POSTGRES_PASSWORD \
               PREFECT_DATABASE_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DATABASE_PASSWORD \
-              SSO_CLIENT_SECRET SSO_COOKIE_SECRET PGADMIN_SSO_CLIENT_SECRET PLATFORM_ADMIN_PASSWORD; do
-            set_env "$platform" "$name" "${!name}"
+              SSO_CLIENT_SECRET SSO_COOKIE_SECRET PGADMIN_SSO_CLIENT_SECRET PLATFORM_ADMIN_PASSWORD \
+              HELIOPUDDLE_DATABASE_PASSWORD HELIOPUDDLE_SSO_CLIENT_SECRET HELIOPUDDLE_AUTH_SECRET_KEY \
+              HELLO_DATABASE_PASSWORD; do
+            set_env "$platform" "$name"
           done
 
       - name: Set up ssh
