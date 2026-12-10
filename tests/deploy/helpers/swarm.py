@@ -141,9 +141,12 @@ def assert_db_queryable(target, config, timeout=180, interval=5):
     )
 
 
-def _prefect_run(target, config, code, check=False, timeout=120):
+def _prefect_run(target, config, code, check=False, timeout=120, api=False):
+    """Run python CODE in the prefect image on the platform network; with api=True as a client
+    of the platform's Prefect API (PREFECT_API_URL set)."""
+    env = ["-e", f"PREFECT_API_URL=http://prefect:{config['prefect_port']}/api"] if api else []
     return target.run_container(
-        "--network", config["network"],
+        "--network", config["network"], *env,
         config["prefect_image"],
         "python", "-c", code,
         check=check, timeout=timeout,

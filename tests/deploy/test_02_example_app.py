@@ -119,7 +119,7 @@ def _run_deployment(target, name, timeout=600):
         f"fr = run_deployment({name!r}, timeout={timeout});"
         "print('STATE', fr.state.type.value, fr.id)"
     )
-    proc = swarm._prefect_run(target.target, target.config, code, timeout=timeout + 120)
+    proc = swarm._prefect_run(target.target, target.config, code, timeout=timeout + 120, api=True)
     m = re.search(r"STATE (\w+) (\S+)", proc.stdout or "")
     assert m, (proc.stdout or "") + (proc.stderr or "")
     return m.group(1), m.group(2)

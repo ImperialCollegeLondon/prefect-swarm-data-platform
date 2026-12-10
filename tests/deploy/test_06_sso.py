@@ -246,8 +246,8 @@ def test_api_keys_are_refused_unless_enabled(target, sso):
         # without --prune this only adds/updates the services in docker-compose.apikey.yml
         t.exec(
             "bash", "-c",
-            f"cd {auth.app_dir(cfg)} && set -a && . ./defaults.env && . ./ci.env && . ./variables.env "
-            f"&& set +a && docker stack deploy --compose-file docker-compose.apikey.yml {cfg['project']}",
+            f"cd {auth.app_dir(cfg)} && source lib/env.sh && load_env . ci platform >/dev/null "
+            f"&& docker stack deploy --compose-file docker-compose.apikey.yml {cfg['project']}",
             timeout=300,
         )
         swarm.wait_services_healthy(t, namespace=cfg["project"], timeout=300)

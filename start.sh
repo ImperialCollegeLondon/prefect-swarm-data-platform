@@ -403,6 +403,24 @@ except Exception as e:
         else
             echo "$PREFECT_DEFAULT_WORK_POOL work pool already exists"
         fi
+        # The work queues the prefect-worker service polls (its command in docker-compose.yml).
+        # A worker polling a queue that does not exist gets no flow runs at all, from any of its
+        # queues, so create them (an existing queue is left as it is).
+        docker run --rm --network $DOCKER_NETWORK \
+            prefecthq/prefect:${PREFECT_IMAGE_TAG} \
+            python3 -c "
+import json, sys, urllib.error, urllib.request
+for queue in ('default', 'high-priority', 'low-small', 'low-big'):
+    req = urllib.request.Request(
+        'http://prefect:${PREFECT_PORT}/api/work_pools/${PREFECT_DEFAULT_WORK_POOL}/queues',
+        data=json.dumps({'name': queue}).encode(), headers={'Content-Type': 'application/json'})
+    try:
+        urllib.request.urlopen(req, timeout=10)
+        print(f'Created work queue {queue}')
+    except urllib.error.HTTPError as e:
+        if e.code != 409:
+            print(f'ERROR: could not create work queue {queue}: {e.code}', file=sys.stderr); sys.exit(1)
+" || { echo "ERROR: Could not create the work queues" >&2; exit 1; }
         echo "$PREFECT_DEFAULT_WORK_POOL work pool is ready"
 
         configure_keycloak

@@ -21,8 +21,6 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 cd "$SCRIPT_DIR"
 # shellcheck source=lib/env.sh
 source "$SCRIPT_DIR/lib/env.sh"
-# shellcheck source=lib/docker.sh
-source "$SCRIPT_DIR/lib/docker.sh"
 load_env "$SCRIPT_DIR" "$ENV_NAME" platform >&2
 
 # a site's hooks/keycloak.sh is mounted next to kc-admin.sh, which sources it (see kc-admin.sh)
@@ -37,7 +35,7 @@ for name in $KEYCLOAK_PASSTHROUGH_VARS; do
 done
 
 # secrets are passed by name (-e NAME) so they never appear on a command line
-run_container --network "$DOCKER_NETWORK" --user 0 --entrypoint bash \
+docker run --rm --network "$DOCKER_NETWORK" --user 0 --entrypoint bash \
     --mount "type=bind,source=$PWD/config/keycloak/kc-admin.sh,target=/kc-admin.sh,readonly" \
     "${hook_args[@]}" \
     -e KEYCLOAK_INTERNAL_URL \

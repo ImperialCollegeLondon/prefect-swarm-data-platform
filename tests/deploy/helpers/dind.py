@@ -7,8 +7,10 @@ talks to the daemon directly and needs no SSH - that is how we break the chicken
 """
 
 import json
+import shlex
 import subprocess
 import time
+import uuid
 
 from . import runtime as runtime_mod
 
@@ -70,7 +72,22 @@ class DindTarget:
             ))
         return proc
 
-    def exec(self, *cmd, user=None, check=True, timeout=120, stdin=None, stdin_bytes=None):
+    def exec(self, *cmd, user=None, check=True, timeout=120, stdin=None, stdin_bytes=None,
+             detach=None):
+        """Run CMD in the target, returning its output.
+
+        Shell commands and nested `docker exec`/`docker run` (without stdin) run detached
+        (detach=None picks that): on some docker-in-docker hosts an attached `docker exec` returns
+        early, with exit code 0 and the rest of its output gone, as soon as the target's own daemon
+        starts a container or an exec, while the command carries on inside. So those run with
+        `docker exec -d`, writing their output and exit code to files, which are read once the
+        command has finished.
+        """
+        if detach is None:
+            detach = stdin is None and stdin_bytes is None and (
+                cmd[0] in ("bash", "sh") or list(cmd[:2]) in (["docker", "exec"], ["docker", "run"]))
+        if detach:
+            return self._exec_detached(cmd, user=user, check=check, timeout=timeout)
         args = ["exec"]
         if stdin is not None or stdin_bytes is not None:
             args.append("-i")
@@ -80,34 +97,45 @@ class DindTarget:
         args += list(cmd)
         return self._docker(args, check=check, timeout=timeout, stdin=stdin, stdin_bytes=stdin_bytes)
 
-    def run_container(self, *run_args, check=False, timeout=120):
-        """`docker run RUN_ARGS` inside the target, to completion, returning its output.
+    def _exec_detached(self, cmd, user=None, check=True, timeout=120):
+        print(redact(f"\n[harness] docker exec {self.name} {' '.join(cmd)}"), end="", flush=True)
+        base = f"/tmp/harness-exec-{uuid.uuid4().hex}"
+        script = (f"{shlex.join(cmd)} </dev/null >{base}.out 2>{base}.err; "
+                  f"echo $? >{base}.tmp && mv {base}.tmp {base}.rc")
+        start = ["exec", "-d"] + (["-u", user] if user else []) + [self.name, "bash", "-c", script]
+        started = subprocess.run(["docker", *start], capture_output=True, text=True, timeout=60)
+        if started.returncode != 0:
+            raise DindError(f"could not start `{redact(' '.join(cmd))}` in {self.name}: {started.stderr}")
 
-        Runs detached and reads `docker logs` afterwards: on some docker-in-docker hosts the
-        output of an attached `docker run` is lost (always, for containers on an overlay or the
-        host network), while the exit code and the logs are not.
-        """
-        started = self.exec("docker", "run", "-d", *run_args, check=check, timeout=timeout)
-        cid = (started.stdout or "").strip()
-        if started.returncode != 0 or not cid:
-            return started
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            running = self.exec("docker", "inspect", "-f", "{{.State.Running}}", cid,
-                                check=False, timeout=30)
-            if (running.stdout or "").strip() != "true":
+        def read(suffix):
+            return subprocess.run(["docker", "exec", self.name, "cat", f"{base}.{suffix}"],
+                                  capture_output=True, text=True, timeout=60)
+
+        deadline, interval = time.time() + timeout, 0.2
+        while True:
+            rc = read("rc")
+            if rc.returncode == 0 and rc.stdout.strip():
                 break
-            time.sleep(1)
-        else:
-            self.exec("docker", "rm", "-f", cid, check=False, timeout=60)
-            raise DindError(redact(f"`docker run {' '.join(run_args)}` still running after {timeout}s"))
-        logs = self.exec("docker", "logs", cid, check=False, timeout=60)
-        code = self.exec("docker", "inspect", "-f", "{{.State.ExitCode}}", cid, check=False, timeout=30)
-        self.exec("docker", "rm", cid, check=False, timeout=60)
-        proc = subprocess.CompletedProcess(
-            ["docker", "run", *run_args], int((code.stdout or "1").strip() or 1),
-            logs.stdout, logs.stderr,
-        )
+            if time.time() > deadline:
+                subprocess.run(["docker", "exec", self.name, "pkill", "-f", base], capture_output=True)
+                raise subprocess.TimeoutExpired(cmd, timeout)
+            time.sleep(interval)
+            interval = min(interval * 1.5, 2.0)
+        proc = subprocess.CompletedProcess(list(cmd), int(rc.stdout.strip()),
+                                           read("out").stdout, read("err").stdout)
+        subprocess.run(["docker", "exec", self.name, "rm", "-f", f"{base}.out", f"{base}.err", f"{base}.rc"],
+                       capture_output=True, timeout=60)
+        if check and proc.returncode != 0:
+            raise DindError(redact(
+                f"`{' '.join(cmd)}` failed in {self.name} (rc={proc.returncode})\n"
+                f"--- stdout ---\n{proc.stdout}\n--- stderr ---\n{proc.stderr}"
+            ))
+        return proc
+
+    def run_container(self, *run_args, check=False, timeout=120):
+        """`docker run --rm RUN_ARGS` inside the target, to completion, returning its output."""
+        proc = self.exec("bash", "-c", shlex.join(["docker", "run", "--rm", *run_args]),
+                         check=False, timeout=timeout)
         if check and proc.returncode != 0:
             raise DindError(redact(
                 f"`docker run {' '.join(run_args)}` failed (rc={proc.returncode})\n"

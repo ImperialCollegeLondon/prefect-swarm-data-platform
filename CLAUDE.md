@@ -15,7 +15,7 @@ Anything site-specific needs an extension point (a setting, a hook, `apps.d`, a 
 
 - `start.sh`, `stop.sh`, `keycloak.sh`: run on the server in the installed app directory, as `DEPLOY_USER`.
 - `lib/env.sh`: `load_env ROOT ENV SCOPE [APP]`, the only way settings are loaded, plus `env_files`,
-  `env_var_names` and `run_hook`. `lib/docker.sh`: `run_container` (detached run, then logs).
+  `env_var_names` and `run_hook`. `lib/docker.sh`: `run_container` (detached run, then logs; for the app deploy container).
 - `env/*.env`: the default settings, by scope; `*.variables.env` are derived and sourced last.
 - `deploy/deploy.sh`: builds the bundle (platform files, then `OVERLAY_DIR` on top, per file), copies
   it over ssh to `/tmp/deploy-<PROJECT_NAME>`, runs `work.sh` with sudo, and always removes it.
@@ -37,9 +37,10 @@ Anything site-specific needs an extension point (a setting, a hook, `apps.d`, a 
   `tests/docs` fails otherwise. A new hook point goes in `docs/customising.md`.
 - Do not change image versions or tags as a side effect of other work.
 - `docker service create` always needs `--detach`. Swarm job services use the `docker:cli` image.
-- Read container output with `run_container` / `DindTarget.run_container`, not an attached
-  `docker run`: on docker-in-docker hosts the attached output of containers on overlay networks
-  can be lost.
+- In the deploy tests, run anything in the target through `DindTarget.exec` (shell commands and
+  nested `docker exec`/`docker run` run detached and are polled: on some docker-in-docker hosts an
+  attached `docker exec` returns early, rc 0, once the target's daemon starts a container or an
+  exec) and containers through `run_container`.
 
 ## Checks
 

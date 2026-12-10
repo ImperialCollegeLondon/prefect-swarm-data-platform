@@ -64,6 +64,12 @@ runs these steps:
            image=image, build=False, push=False)
     ```
 
+    The workers poll four work queues of the pool, which `start.sh` creates: `default`,
+    `high-priority` and `low-small` (up to `PREFECT_WORKER_FLOW_LIMIT` runs at a time per
+    worker), and `low-big` (`PREFECT_WORKER_FLOW_LIMIT_LOW`, for heavy flows). A deployment
+    uses `default` unless it sets `work_queue_name` to one of the others. Runs on any other
+    queue are never picked up.
+
 4. Deletes deployments that earlier releases had and this one does not.
 5. Returns 1 unless every deployment was created.
 
