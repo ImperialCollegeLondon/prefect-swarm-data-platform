@@ -1,0 +1,18 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.ruff_cache/
+.pytest_cache/
+
+# the docs site build
+site/
+
+# local environments: they hold secrets (see docs/quick-start.md)
+deploy/envs/dev/
+*.local.env
+
+# editors
+.idea/
+.vscode/
+*.swp

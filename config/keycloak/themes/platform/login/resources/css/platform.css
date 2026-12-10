@@ -1,0 +1,77 @@
+/* Neutral platform look: a dark gradient background with a frosted sign-in panel. */
+:root {
+    --platform-accent: #7cc4ff;
+    --keycloak-card-top-color: var(--platform-accent);
+}
+
+.login-pf body {
+    background:
+        radial-gradient(ellipse at 20% 15%, rgba(124, 196, 255, 0.18), transparent 55%),
+        radial-gradient(ellipse at 85% 80%, rgba(166, 139, 255, 0.16), transparent 50%),
+        linear-gradient(160deg, #070b1a 0%, #0d1530 55%, #111a3a 100%) fixed;
+    min-height: 100vh;
+}
+
+/* the realm name as a dark frosted badge with the platform logo */
+#kc-header {
+    text-align: center;
+    padding-bottom: 22px;
+}
+@media (max-width: 575px) {
+    #kc-header { padding: 18px 12px 16px; }
+    #kc-header-wrapper { gap: 10px; padding: 9px 18px 9px 13px; font-size: 13px; letter-spacing: 0.1em; white-space: nowrap; }
+    #kc-header-wrapper::before { flex-basis: 24px; width: 24px; height: 24px; }
+}
+#kc-header-wrapper {
+    display: inline-flex;
+    align-items: center;
+    gap: 14px;
+    width: fit-content;
+    margin: 0 auto;
+    padding: 12px 26px 12px 18px;
+    border-radius: 999px;
+    background: rgba(5, 9, 24, 0.62);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    color: #f3f5fb;
+    font-size: 17px;
+    font-weight: 500;
+    letter-spacing: 0.16em;
+    line-height: 1.2;
+    text-transform: uppercase;
+}
+#kc-header-wrapper::before {
+    content: "";
+    flex: 0 0 30px;
+    width: 30px;
+    height: 30px;
+    background: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Ccircle cx='16' cy='16' r='5' fill='%237cc4ff'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='6' stroke='%237cc4ff' stroke-width='1.6' transform='rotate(-28 16 16)'/%3E%3Ccircle cx='27.2' cy='9.6' r='1.9' fill='%23a68bff'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.pf-v5-c-login__main {
+    background: rgba(10, 16, 36, 0.55);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    color: #e8ecf6;
+    --pf-v5-global--Color--100: #e8ecf6;
+    --pf-v5-global--Color--200: #b8c0d4;
+    --pf-v5-c-form__label--Color: #e8ecf6;
+    --pf-v5-c-form__label-text--Color: #e8ecf6;
+    --pf-v5-c-login__main-header-desc--Color: #b8c0d4;
+    --pf-v5-c-title--m-3xl--Color: #fff;
+}
+
+.pf-v5-c-login__main h1,
+.pf-v5-c-login__main label,
+.pf-v5-c-login__main .pf-v5-c-form__label-text {
+    color: #fff;
+}
+
+.pf-v5-c-login__main a {
+    color: var(--platform-accent);
+}

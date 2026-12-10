@@ -1,0 +1,88 @@
+# EXAMPLE - copy into your site repository's .github/workflows/ and adapt. It is documentation:
+# this repository never runs it. See docs/deploying-flows.md.
+#
+# Deploys one app (a pipeline image) to one environment: here the example app "hello". Your
+# pipeline repository's release workflow can trigger it once its image is pushed, e.g.
+#   gh workflow run deploy-app.yml -R my-org/my-site -f environment=test -f image-tag=v1.2.3
+#
+# GitHub Environment settings (on top of the ssh ones in deploy-platform.yml):
+#   secrets: HELLO_PACKAGE_KEY (a registry token that can read the image; omit for a public
+#            image) and the app's own secrets, here HELLO_DATABASE_PASSWORD
+# The app's secrets go into deploy/envs/<env>/apps/hello.env, so only this app's deploy
+# container gets them: never into shared.env (every app) or platform.env.
+name: Deploy hello app
+
+run-name: Deploy hello ${{ inputs.image-tag }} to ${{ inputs.environment }} by ${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The environment to deploy to
+        required: true
+        default: test
+        type: choice
+        options: [test, production]
+      image-tag:
+        description: The app image tag to deploy
+        required: true
+        type: string
+      skip_backup:
+        description: Skip the pre-deploy database backup
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency: deploy-${{ inputs.environment }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    env:
+      ENV_NAME: ${{ inputs.environment }}
+      APP: hello
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Write the app's ${{ inputs.environment }} settings
+        env:
+          APP_IMAGE_TAG: ${{ inputs.image-tag }}
+          SKIP_BACKUP: ${{ inputs.skip_backup && '1' || '' }}
+          APP_PACKAGE_KEY: ${{ secrets.HELLO_PACKAGE_KEY }}
+          HELLO_DATABASE_PASSWORD: ${{ secrets.HELLO_DATABASE_PASSWORD }}
+        run: |
+          set_env() { python3 prefect-swarm-data-platform/deploy/set_env_var.py "$@"; }
+          app="deploy/envs/$ENV_NAME/apps/$APP"
+          set_env "deploy/envs/$ENV_NAME/shared" SKIP_BACKUP "$SKIP_BACKUP"
+          for name in APP_IMAGE_TAG APP_PACKAGE_KEY HELLO_DATABASE_PASSWORD; do
+            set_env "$app" "$name" "${!name}"
+          done
+
+      - name: Set up ssh
+        env:
+          TARGET_SSH_PRIVATE_KEY: ${{ secrets.TARGET_SSH_PRIVATE_KEY }}
+          TARGET_HOST_KEY: ${{ vars.TARGET_HOST_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$TARGET_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key)
+          printf '%s\n' "$TARGET_HOST_KEY" >> ~/.ssh/known_hosts
+
+      - name: Deploy
+        env:
+          SERVER: ${{ vars.TARGET_USER }}@${{ vars.TARGET_SERVER }}
+          PORT: ${{ vars.TARGET_PORT || '22' }}
+        run: |
+          KEYFILE=~/.ssh/deploy_key ENVIRONMENT="$ENV_NAME" OVERLAY_DIR="$GITHUB_WORKSPACE" \
+            prefect-swarm-data-platform/deploy/deploy.sh install-app.sh "$APP"
+
+      - name: Remove the key and the settings
+        if: always()
+        run: |
+          rm -f ~/.ssh/deploy_key
+          git clean -xfdq deploy/envs/
+          git checkout -- deploy/envs/ 2>/dev/null || true

@@ -1,0 +1,61 @@
+[
+  {
+    "key": "pipelines",
+    "label": "Data pipelines",
+    "tool": "Prefect",
+    "description": "Watch flow runs, schedules and workers that process your data.",
+    "icon": "pipelines",
+    "accent": "flame",
+    "url": "{{PREFECT_PUBLIC_URL}}",
+    "role": "{{PREFECT_REQUIRED_ROLE}}",
+    "shell_popout": true
+  },
+  {
+    "key": "files",
+    "label": "Files",
+    "tool": "heliopuddle",
+    "description": "Browse, search and preview the files in your data stores, with every version.",
+    "icon": "files",
+    "accent": "rose",
+    "url": "{{FILES_PUBLIC_URL}}",
+    "role": "{{FILES_REQUIRED_ROLE}}",
+    "enabled_if": "FILES_ENABLED"
+  },
+  {
+    "key": "database",
+    "label": "Database admin",
+    "tool": "pgAdmin",
+    "description": "Query and manage the PostgreSQL databases behind the platform.",
+    "icon": "database",
+    "accent": "ion",
+    "url": "{{PGADMIN_PUBLIC_URL}}",
+    "role": "{{PGADMIN_REQUIRED_ROLE}}",
+    "own_session": true
+  },
+  {
+    "key": "web",
+    "label": "Web admin",
+    "tool": "Traefik",
+    "description": "Routes, certificates and middlewares of the HTTPS gateway.",
+    "icon": "web",
+    "accent": "mint",
+    "url": "{{PROXY_DASHBOARD_URL}}",
+    "role": "{{PROXY_REQUIRED_ROLE}}"
+  },
+  {
+    "key": "users",
+    "label": "User admin",
+    "tool": "Keycloak",
+    "description": "People, roles and API keys for every app on the platform.",
+    "icon": "users",
+    "accent": "violet",
+    "url": "{{KEYCLOAK_USER_ADMIN_URL}}",
+    "role": "{{KEYCLOAK_ADMIN_REQUIRED_ROLE}}",
+    "also": "{{KEYCLOAK_PATH}}/admin/",
+    "alt": {
+      "label": "Open (master realm)",
+      "url": "{{KEYCLOAK_MASTER_ADMIN_URL}}",
+      "title": "Keycloak admin console for the master realm (sign in with a master realm admin account)"
+    }
+  }
+]

@@ -1,0 +1,35 @@
+name: Checks
+
+# Fast checks on every change: lint (ruff, shellcheck), the docs completeness tests and a
+# strict docs build. The docs are only built here, not published.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: ruff
+        run: uv run --group dev ruff check .
+      - name: shellcheck
+        run: |
+          shellcheck -x -S warning start.sh stop.sh keycloak.sh run_tests.sh lib/*.sh \
+            deploy/deploy.sh deploy/scripts/*.sh config/keycloak/kc-admin.sh
+
+  docs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - name: Every setting and hook is documented
+        run: uv run --group test pytest tests/docs -q
+      - name: Build the docs (strict)
+        run: uv run --group docs mkdocs build --strict

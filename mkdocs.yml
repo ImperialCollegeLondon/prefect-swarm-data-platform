@@ -1,0 +1,48 @@
+site_name: prefect-swarm-data-platform
+site_description: A self-hosted data science platform - Prefect on Docker Swarm with Postgres, Keycloak single sign-on and a web shell
+repo_url: https://github.com/ImperialCollegeLondon/prefect-swarm-data-platform
+edit_uri: edit/main/docs/
+strict: true
+docs_dir: docs
+
+theme:
+  name: material
+  features:
+    - content.code.copy
+    - navigation.sections
+    - navigation.top
+    - search.highlight
+  palette:
+    - scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Dark mode
+    - scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Light mode
+
+nav:
+  - Overview: index.md
+  - Quick start: quick-start.md
+  - Deploying the platform: deploying-the-platform.md
+  - Deploying your flows: deploying-flows.md
+  - Customising (downstream sites): customising.md
+  - Configuration reference: configuration.md
+  - Authentication and security: security.md
+  - Testing: testing.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+validation:
+  links:
+    not_found: warn
+    anchors: warn

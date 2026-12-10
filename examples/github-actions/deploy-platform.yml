@@ -1,0 +1,107 @@
+# EXAMPLE - copy into your site repository's .github/workflows/ and adapt. It is documentation:
+# this repository never runs it. See docs/deploying-the-platform.md.
+#
+# Deploys the platform to one environment. Assumes the site layout in docs/customising.md:
+# this repository as the submodule prefect-swarm-data-platform/, the site's files at the root.
+#
+# Set up one GitHub Environment per platform environment (test, production, ...) with:
+#   vars:    TARGET_SERVER, TARGET_USER (the ssh account with sudo for the work script),
+#            TARGET_PORT (optional), TARGET_HOST_KEY (the server's line from ssh-keyscan),
+#            PLATFORM_HOST_NAME, PLATFORM_ADMIN_EMAIL, TLS_CERT_FILE, TLS_KEY_FILE (optional)
+#   secrets: TARGET_SSH_PRIVATE_KEY and every platform secret: POSTGRES_PASSWORD,
+#            PREFECT_DATABASE_PASSWORD, KEYCLOAK_ADMIN_PASSWORD, KEYCLOAK_DATABASE_PASSWORD,
+#            SSO_CLIENT_SECRET, SSO_COOKIE_SECRET, PGADMIN_SSO_CLIENT_SECRET,
+#            PLATFORM_ADMIN_PASSWORD (and the HELIOPUDDLE_* ones with Files enabled)
+#
+# Security notes:
+#   * secrets reach the steps through env:, never as ${{ secrets.X }} inside a script
+#   * set_env_var.py writes them into the environment's settings files without printing them,
+#     quoted so they are never executed when the files are sourced
+#   * the key and the settings files are removed at the end, whether the deploy worked or not
+name: Deploy platform
+
+run-name: Deploy the platform to ${{ inputs.environment }} from ${{ github.ref_name }} by ${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: The environment to deploy to
+        required: true
+        default: test
+        type: choice
+        options: [test, production]
+      skip_backup:
+        description: Skip the pre-deploy database backup
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# one deploy at a time per environment (platform and app deploys share the group)
+concurrency: deploy-${{ inputs.environment }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment: ${{ inputs.environment }}
+    env:
+      ENV_NAME: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+
+      - name: Write the ${{ inputs.environment }} settings
+        env:
+          PLATFORM_HOST_NAME: ${{ vars.PLATFORM_HOST_NAME }}
+          PLATFORM_ADMIN_EMAIL: ${{ vars.PLATFORM_ADMIN_EMAIL }}
+          TLS_CERT_FILE: ${{ vars.TLS_CERT_FILE }}
+          TLS_KEY_FILE: ${{ vars.TLS_KEY_FILE }}
+          SKIP_BACKUP: ${{ inputs.skip_backup && '1' || '' }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          PREFECT_DATABASE_PASSWORD: ${{ secrets.PREFECT_DATABASE_PASSWORD }}
+          KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.KEYCLOAK_ADMIN_PASSWORD }}
+          KEYCLOAK_DATABASE_PASSWORD: ${{ secrets.KEYCLOAK_DATABASE_PASSWORD }}
+          SSO_CLIENT_SECRET: ${{ secrets.SSO_CLIENT_SECRET }}
+          SSO_COOKIE_SECRET: ${{ secrets.SSO_COOKIE_SECRET }}
+          PGADMIN_SSO_CLIENT_SECRET: ${{ secrets.PGADMIN_SSO_CLIENT_SECRET }}
+          PLATFORM_ADMIN_PASSWORD: ${{ secrets.PLATFORM_ADMIN_PASSWORD }}
+        run: |
+          set_env() { python3 prefect-swarm-data-platform/deploy/set_env_var.py "$@"; }
+          shared="deploy/envs/$ENV_NAME/shared"
+          platform="deploy/envs/$ENV_NAME/platform"
+          set_env "$shared" PLATFORM_HOST_NAME "$PLATFORM_HOST_NAME"
+          set_env "$shared" SKIP_BACKUP "$SKIP_BACKUP"
+          set_env "$platform" PLATFORM_VERSION "${GITHUB_REF_NAME}-${GITHUB_SHA::7}"
+          for name in PLATFORM_ADMIN_EMAIL TLS_CERT_FILE TLS_KEY_FILE POSTGRES_PASSWORD \
+              PREFECT_DATABASE_PASSWORD KEYCLOAK_ADMIN_PASSWORD KEYCLOAK_DATABASE_PASSWORD \
+              SSO_CLIENT_SECRET SSO_COOKIE_SECRET PGADMIN_SSO_CLIENT_SECRET PLATFORM_ADMIN_PASSWORD; do
+            set_env "$platform" "$name" "${!name}"
+          done
+
+      - name: Set up ssh
+        env:
+          TARGET_SSH_PRIVATE_KEY: ${{ secrets.TARGET_SSH_PRIVATE_KEY }}
+          TARGET_HOST_KEY: ${{ vars.TARGET_HOST_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$TARGET_SSH_PRIVATE_KEY" > ~/.ssh/deploy_key)
+          # pin the server's host key (from `ssh-keyscan -p PORT HOST`), never trust on first use
+          printf '%s\n' "$TARGET_HOST_KEY" >> ~/.ssh/known_hosts
+
+      - name: Deploy
+        env:
+          SERVER: ${{ vars.TARGET_USER }}@${{ vars.TARGET_SERVER }}
+          PORT: ${{ vars.TARGET_PORT || '22' }}
+        run: |
+          KEYFILE=~/.ssh/deploy_key ENVIRONMENT="$ENV_NAME" OVERLAY_DIR="$GITHUB_WORKSPACE" \
+            prefect-swarm-data-platform/deploy/deploy.sh install-platform.sh
+
+      - name: Remove the key and the settings
+        if: always()
+        run: |
+          rm -f ~/.ssh/deploy_key
+          git clean -xfdq deploy/envs/
+          git checkout -- deploy/envs/ 2>/dev/null || true

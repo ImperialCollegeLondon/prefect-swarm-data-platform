@@ -1,0 +1,37 @@
+name: Test deploy (DinD)
+
+run-name: Test deploy on ${{ github.ref_name }} by ${{ github.actor }}
+
+# Runs tests/deploy (see docs/testing.md): a throwaway AlmaLinux + systemd + docker target in
+# privileged docker-in-docker, the REAL deploy/deploy.sh against it over ssh (the platform, then
+# the example app), and checks of the running platform. Needs no secrets.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Prepare runner (load swarm overlay kernel modules)
+        run: bash tests/scripts/setup-runner.sh
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Run the deploy tests
+        run: ./run_tests.sh
+        env:
+          # privileged DinD: sysbox cannot route swarm overlay service VIPs (IPVS in a user namespace)
+          DIND_RUNTIME: privileged

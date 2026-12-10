@@ -1,0 +1,762 @@
+version: '3' #needed by swarm
+
+networks:
+  default:
+    name: ${DOCKER_NETWORK}
+    attachable: true
+
+services:
+  # TODO: use a secrets file for passwords etc. See docs on docker compose secrets
+  # web based reverse proxy to authenticate to the other services
+  reverse-proxy:
+    image: traefik:v3.7
+    # Enables the web UI and tells Traefik to listen to docker
+    command:
+      - --api.insecure=true # traefik API on port 8080: not published, only reachable on the platform network
+      - --api.dashboard=true
+      # dashboard at https://PLATFORM_HOST_NAME${PROXY_PATH}/dashboard/
+      - --api.basepath=${PROXY_PATH}
+      - --providers.swarm.exposedByDefault=false
+      - --providers.swarm.endpoint=unix:///var/run/docker.sock
+      # TLS certificate config (config/traefik/dynamic/tls.yml)
+      - --providers.file.directory=/etc/traefik/dynamic
+      - --providers.file.watch=true
+      # every plain HTTP request is permanently redirected to HTTPS
+      - --entryPoints.web.address=:80
+      - --entryPoints.web.http.redirections.entryPoint.to=websecure
+      - --entryPoints.web.http.redirections.entryPoint.scheme=https
+      - --entryPoints.web.http.redirections.entryPoint.permanent=true
+      - --entryPoints.websecure.address=:443
+      - --entryPoints.websecure.http.tls=true
+      # TODO: logging should get saved to a volume mount
+      - --log.level=INFO
+      #- --log.filepath=/var/log/traefik.log
+      # - --accesslog=true
+      #- --accesslog.filepath=/var/log/traefik-access.log
+
+    ports:
+      # HTTP, only redirects to HTTPS
+      - "80:80"
+      # HTTPS Reverse Proxy port
+      - "443:443"
+    volumes:
+      # So that Traefik can listen to the Docker events/read labels. Read only
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ${TRAEFIK_CONFIG_VOLUME_ON_HOST}/dynamic:/etc/traefik/dynamic:ro
+      # The certificate start.sh validated (or generated, if TLS_CERT_FILE is not set)
+      - ${TRAEFIK_TLS_CERT_FILE}:/etc/traefik/certs/tls.crt:ro
+      - ${TRAEFIK_TLS_KEY_FILE}:/etc/traefik/certs/tls.key:ro
+    deploy:
+      # the swarm provider reads service (deploy) labels, not container labels
+      labels:
+        # expose the traefik dashboard behind Keycloak single sign-on
+        - traefik.enable=true
+        - traefik.http.routers.mydashboard.entrypoints=websecure
+        - traefik.http.routers.mydashboard.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`${PROXY_PATH}`)
+        - traefik.http.routers.mydashboard.service=api@internal
+        - traefik.http.routers.mydashboard.middlewares=auth-headers-strip,proxy-sso
+        - traefik.http.middlewares.proxy-sso.forwardauth.address=http://oauth2-proxy:4180/?allowed_groups=role:${PROXY_REQUIRED_ROLE}
+        - traefik.http.middlewares.proxy-sso.forwardauth.trustForwardHeader=false
+        - traefik.http.middlewares.proxy-sso.forwardauth.maxResponseBodySize=1048576
+        - traefik.http.middlewares.proxy-sso.forwardauth.authResponseHeaders=${SSO_AUTH_RESPONSE_HEADERS}
+        - traefik.http.middlewares.proxy-sso.forwardauth.addAuthCookiesToResponse=${SSO_COOKIE_NAME}
+        # unused (the router goes to api@internal) but traefik ignores a swarm service without a port
+        - traefik.http.services.reverse-proxy.loadbalancer.server.port=8080
+        - traefik.swarm.network=${DOCKER_NETWORK}
+      replicas: 1
+      restart_policy:
+        condition: any
+      placement:
+        constraints:
+          - node.role==manager
+      resources:
+        limits:
+          cpus: '${REVERSE_PROXY_LIMIT_CPUS}'
+          memory: 256M
+        reservations:
+          cpus: '${REVERSE_PROXY_RESERVED_CPUS}'
+          memory: 128M
+
+  # Identity provider for the whole platform. Users, roles and API clients live in the
+  # ${KEYCLOAK_REALM} realm; config/keycloak/kc-admin.sh (run by start.sh) keeps it configured.
+  # All data is stored in the shared postgres (database created by start.sh).
+  keycloak:
+    image: quay.io/keycloak/keycloak:${KEYCLOAK_IMAGE_TAG}
+    command: start
+    environment:
+      - KC_DB=postgres
+      - KC_DB_URL=jdbc:postgresql://db:5432/${KEYCLOAK_DATABASE_NAME}
+      - KC_DB_USERNAME=${KEYCLOAK_DATABASE_USER}
+      - KC_DB_PASSWORD=${KEYCLOAK_DATABASE_PASSWORD}
+      # public URL (via traefik); internal callers use ${KEYCLOAK_INTERNAL_URL} directly
+      - KC_HOSTNAME=${KEYCLOAK_PUBLIC_URL}
+      - KC_HTTP_RELATIVE_PATH=${KEYCLOAK_PATH}
+      - KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true
+      - KC_HTTP_ENABLED=true
+      - KC_PROXY_HEADERS=xforwarded
+      - KC_HEALTH_ENABLED=true
+      # single replica, so no need for clustered (jgroups) caches
+      - KC_CACHE=local
+      # only used the very first time keycloak starts to create the master realm admin
+      - KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_ADMIN_USER}
+      - KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_ADMIN_PASSWORD}
+    volumes:
+      # login page theme (config/keycloak/themes/${KEYCLOAK_LOGIN_THEME}), selected for the realms by kc-admin.sh
+      - ${KEYCLOAK_THEMES_VOLUME_ON_HOST}/${KEYCLOAK_LOGIN_THEME}:/opt/keycloak/themes/${KEYCLOAK_LOGIN_THEME}:ro
+    healthcheck:
+      # no curl in the image, so speak HTTP to the management port with bash
+      test:
+        [
+          "CMD-SHELL",
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET ${KEYCLOAK_PATH}/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"
+        ]
+      start_period: 180s
+      interval: 15s
+      timeout: 10s
+      retries: 10
+    depends_on:
+      - db
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 20s
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.keycloak.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`${KEYCLOAK_PATH}`)
+        - traefik.http.routers.keycloak.entrypoints=websecure
+        - traefik.http.services.keycloak.loadbalancer.server.port=8080
+        - traefik.swarm.network=${DOCKER_NETWORK}
+      resources:
+        limits:
+          cpus: '${KEYCLOAK_LIMIT_CPUS}'
+          memory: 1G
+        reservations:
+          cpus: '${KEYCLOAK_RESERVED_CPUS}'
+          memory: 512M
+
+  # Browser single sign-on for every app behind traefik. Apps use it through a forwardAuth
+  # middleware pointing at http://oauth2-proxy:4180/ (optionally ?allowed_groups=role:<realm role>):
+  # unauthenticated browsers are redirected to Keycloak, API paths (^/api/) get a 401, and Keycloak
+  # bearer JWTs are accepted too. On success the user's identity is passed to the app in the
+  # X-Auth-Request-* headers (SSO_AUTH_RESPONSE_HEADERS). Sessions are kept in redis.
+  oauth2-proxy:
+    image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_IMAGE_TAG}
+    environment:
+      - OAUTH2_PROXY_PROVIDER=keycloak-oidc
+      - OAUTH2_PROXY_CLIENT_ID=${SSO_CLIENT_ID}
+      - OAUTH2_PROXY_CLIENT_SECRET=${SSO_CLIENT_SECRET}
+      - OAUTH2_PROXY_COOKIE_SECRET=${SSO_COOKIE_SECRET}
+      # Browsers use the public keycloak URL, everything server to server goes direct to the
+      # keycloak service so it works without public DNS or a trusted certificate.
+      - OAUTH2_PROXY_OIDC_ISSUER_URL=${KEYCLOAK_PUBLIC_URL}/realms/${KEYCLOAK_REALM}
+      - OAUTH2_PROXY_SKIP_OIDC_DISCOVERY=true
+      - OAUTH2_PROXY_LOGIN_URL=${KEYCLOAK_PUBLIC_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/auth
+      - OAUTH2_PROXY_REDEEM_URL=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/token
+      - OAUTH2_PROXY_OIDC_JWKS_URL=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/certs
+      - OAUTH2_PROXY_PROFILE_URL=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/userinfo
+      - OAUTH2_PROXY_VALIDATE_URL=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/userinfo
+      - OAUTH2_PROXY_BACKEND_LOGOUT_URL=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_REALM}/protocol/openid-connect/logout?id_token_hint={id_token}
+      - OAUTH2_PROXY_WHITELIST_DOMAINS=${PLATFORM_HOST_NAME}
+      - OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256
+      - OAUTH2_PROXY_HTTP_ADDRESS=0.0.0.0:4180
+      - OAUTH2_PROXY_REVERSE_PROXY=true
+      - OAUTH2_PROXY_UPSTREAMS=static://202
+      - OAUTH2_PROXY_EMAIL_DOMAINS=*
+      - OAUTH2_PROXY_SKIP_PROVIDER_BUTTON=true
+      - OAUTH2_PROXY_SET_XAUTHREQUEST=true
+      # accept Keycloak access tokens as `Authorization: Bearer` for programmatic access.
+      # Service accounts have no (verified) email; authorisation is by role, not email.
+      - OAUTH2_PROXY_SKIP_JWT_BEARER_TOKENS=true
+      - OAUTH2_PROXY_INSECURE_OIDC_ALLOW_UNVERIFIED_EMAIL=true
+      # 401 instead of a login redirect for API calls
+      - OAUTH2_PROXY_API_ROUTES=^${PREFECT_PATH}/api/
+      - OAUTH2_PROXY_COOKIE_NAME=${SSO_COOKIE_NAME}
+      - OAUTH2_PROXY_COOKIE_SECURE=true
+      - OAUTH2_PROXY_COOKIE_EXPIRE=${SSO_COOKIE_EXPIRE}
+      # re-validate with keycloak regularly so disabled users lose access quickly
+      - OAUTH2_PROXY_COOKIE_REFRESH=5m
+      - OAUTH2_PROXY_SESSION_STORE_TYPE=redis
+      - OAUTH2_PROXY_REDIS_CONNECTION_URL=redis://redis:6379/2
+      - OAUTH2_PROXY_SILENCE_PING_LOGGING=true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4180/ping"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - redis
+      - keycloak
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      labels:
+        - traefik.enable=true
+        # login callback/sign out for every SSO protected host
+        - traefik.http.routers.oauth2-proxy.rule=PathPrefix(`/oauth2/`)
+        - traefik.http.routers.oauth2-proxy.priority=10000
+        - traefik.http.routers.oauth2-proxy.entrypoints=websecure
+        - traefik.http.services.oauth2-proxy.loadbalancer.server.port=4180
+        # Shared middlewares for apps on the platform:
+        # remove any identity headers the client sent, so the app can trust the ones auth adds.
+        # Always put this before the auth middleware.
+        - traefik.http.middlewares.auth-headers-strip.headers.customrequestheaders.X-Auth-Request-User=
+        - traefik.http.middlewares.auth-headers-strip.headers.customrequestheaders.X-Auth-Request-Email=
+        - traefik.http.middlewares.auth-headers-strip.headers.customrequestheaders.X-Auth-Request-Preferred-Username=
+        - traefik.http.middlewares.auth-headers-strip.headers.customrequestheaders.X-Auth-Request-Groups=
+        - traefik.http.middlewares.auth-headers-strip.headers.customrequestheaders.X-Auth-Request-Access-Token=
+        # any signed in realm user (apps check roles in X-Auth-Request-Groups themselves)
+        - traefik.http.middlewares.sso.forwardauth.address=http://oauth2-proxy:4180/
+        - traefik.http.middlewares.sso.forwardauth.trustForwardHeader=false
+        - traefik.http.middlewares.sso.forwardauth.maxResponseBodySize=1048576
+        - traefik.http.middlewares.sso.forwardauth.authResponseHeaders=${SSO_AUTH_RESPONSE_HEADERS}
+        - traefik.http.middlewares.sso.forwardauth.addAuthCookiesToResponse=${SSO_COOKIE_NAME}
+        - traefik.swarm.network=${DOCKER_NETWORK}
+      resources:
+        limits:
+          cpus: '${OAUTH2_PROXY_LIMIT_CPUS}'
+          memory: 128M
+        reservations:
+          cpus: '${OAUTH2_PROXY_RESERVED_CPUS}'
+          memory: 32M
+
+  # API key auth (apikey-auth) is in docker-compose.apikey.yml: start.sh only deploys it
+  # when APIKEY_AUTH_ENABLED=true.
+
+  # Platform homepage at https://${PLATFORM_HOST_NAME}/: links to every app (config/homepage, the
+  # cards and sidebar come from apps.json and apps.d/*.json), behind single sign-on. It gets every
+  # path no other app claims. A card's url/role are {{VARIABLE}}s, filled from this environment:
+  # an overlay compose file can add the variables of more apps.
+  homepage:
+    image: python:${APIKEY_AUTH_PYTHON_TAG}
+    command: ["python", "/app/serve.py"]
+    environment:
+      - PLATFORM_NAME=${PLATFORM_NAME}
+      - PLATFORM_TITLE=${PLATFORM_TITLE}
+      - HOMEPAGE_HEADING=${HOMEPAGE_HEADING}
+      - HOMEPAGE_HEADING_HIGHLIGHT=${HOMEPAGE_HEADING_HIGHLIGHT}
+      - HOMEPAGE_FOOTER=${HOMEPAGE_FOOTER}
+      - HOMEPAGE_BACKGROUND=${HOMEPAGE_BACKGROUND}
+      - PLATFORM_VERSION=${PLATFORM_VERSION}
+      - FILES_ENABLED=${FILES_ENABLED}
+      - PREFECT_PUBLIC_URL=${PREFECT_PUBLIC_URL}
+      - FILES_PUBLIC_URL=${FILES_PUBLIC_URL}
+      - FILES_REQUIRED_ROLE=${FILES_REQUIRED_ROLE}
+      - PGADMIN_PUBLIC_URL=${PGADMIN_PUBLIC_URL}
+      - PROXY_DASHBOARD_URL=${PROXY_DASHBOARD_URL}
+      - KEYCLOAK_USER_ADMIN_URL=${KEYCLOAK_USER_ADMIN_URL}
+      - KEYCLOAK_MASTER_ADMIN_URL=${KEYCLOAK_MASTER_ADMIN_URL}
+      - KEYCLOAK_ACCOUNT_URL=${KEYCLOAK_ACCOUNT_URL}
+      - PREFECT_REQUIRED_ROLE=${PREFECT_REQUIRED_ROLE}
+      - PGADMIN_REQUIRED_ROLE=${PGADMIN_REQUIRED_ROLE}
+      - PROXY_REQUIRED_ROLE=${PROXY_REQUIRED_ROLE}
+      - KEYCLOAK_ADMIN_REQUIRED_ROLE=${KEYCLOAK_ADMIN_REQUIRED_ROLE}
+      - KEYCLOAK_PATH=${KEYCLOAK_PATH}
+    volumes:
+      - ${HOMEPAGE_CONFIG_VOLUME_ON_HOST}:/app:ro
+      # HOMEPAGE_BACKGROUND is a path in here
+      - ${KEYCLOAK_THEMES_VOLUME_ON_HOST}:/themes:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.homepage.rule=Host(`${PLATFORM_HOST_NAME}`)
+        - traefik.http.routers.homepage.priority=1
+        - traefik.http.routers.homepage.entrypoints=websecure
+        - traefik.http.routers.homepage.middlewares=auth-headers-strip,sso
+        - traefik.http.services.homepage.loadbalancer.server.port=8080
+        - traefik.swarm.network=${DOCKER_NETWORK}
+      resources:
+        limits:
+          cpus: '${HOMEPAGE_LIMIT_CPUS}'
+          memory: 64M
+        reservations:
+          cpus: '${HOMEPAGE_RESERVED_CPUS}'
+          memory: 16M
+
+  db:
+    image: postgres:${POSTGRES_VERSION}-alpine
+    volumes:
+      # Mount in the local postgres config file
+      - ${POSTGRES_CONFIG_VOLUME_ON_HOST}:/etc/postgresql:ro
+      - ${POSTGRES_CONFIG_VOLUME_ON_HOST}/init-database-and-users.sh:/docker-entrypoint-initdb.d/init-database-and-users.sh
+      # Create a volume mount for the DB data. 
+      - ${POSTGRES_DATA_VOLUME_ON_HOST}:/var/lib/postgresql
+
+      # tmpfs mount to improve DB performance. Postgres puts its shared memory here: too small
+      # a size makes big queries fail with "could not resize shared memory segment"
+      - type: tmpfs
+        target: /dev/shm
+        tmpfs:
+           size: 512000000 # (this means 512MB)
+           mode: 1777
+      
+    # not published outside the swarm: docker-compose.db-port.yml does that when DB_PUBLISH_PORT is set
+    command: postgres -c config_file=/etc/postgresql/postgresql.conf
+    environment:
+      - POSTGRES_DB=postgres # ensure default database is always postgres
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      # config/db/init-database-and-users.sh creates the prefect database and user on first start
+      - PREFECT_DATABASE_USER=${PREFECT_DATABASE_USER}
+      - PREFECT_DATABASE_PASSWORD=${PREFECT_DATABASE_PASSWORD}
+      - PREFECT_DATABASE_NAME=${PREFECT_DATABASE_NAME}
+    healthcheck:
+      test: [ "CMD-SHELL", "su -c 'pg_isready -U ${POSTGRES_USER} -h localhost -d postgres || exit 1' postgres" ]
+      start_interval: 15s
+      interval: 30s
+      timeout: 30s
+      retries: 10
+    deploy:
+      replicas: 1
+      placement:
+        max_replicas_per_node: 1
+        constraints:
+          # set/remove this with 'docker node update --label-add/rm primary=true <node_id>'
+          - node.labels.primary == true
+      restart_policy:
+        condition: any
+        delay: 25s # make sure one db has stopped and closed data files before the next comes up
+        max_attempts: 20
+        window: 1h
+      resources:
+        limits:
+          cpus: '${DB_LIMIT_CPUS}'
+          memory: 2.5G
+        reservations:
+          cpus: '${DB_RESERVED_CPUS}'
+          memory: 1G
+
+  # Database admin UI at https://${PLATFORM_HOST_NAME}${PGADMIN_PATH}. Signing in is only possible with Keycloak
+  # (config/pgadmin/config_local.py, realm role ${PGADMIN_REQUIRED_ROLE}); start.sh makes the
+  # platform admin a pgAdmin Administrator and registers the platform database for everyone.
+  pgadmin_service:
+    image: dpage/pgadmin4:latest
+    environment:
+      - PGADMIN_CONFIG_ALLOW_SPECIAL_EMAIL_DOMAINS=['local']
+      - PGADMIN_DISABLE_POSTFIX=True
+      # pgAdmin's built-in bootstrap account, which cannot sign in (keycloak is the only
+      # authentication source), but the image insists on it
+      - PGADMIN_DEFAULT_EMAIL=${POSTGRES_USER}@pgadmin.local
+      - PGADMIN_DEFAULT_PASSWORD=${POSTGRES_PASSWORD}
+      # served under this path (gunicorn takes it off the request path)
+      - SCRIPT_NAME=${PGADMIN_PATH}
+      - KEYCLOAK_PUBLIC_URL=${KEYCLOAK_PUBLIC_URL}
+      - KEYCLOAK_INTERNAL_URL=${KEYCLOAK_INTERNAL_URL}
+      - KEYCLOAK_REALM=${KEYCLOAK_REALM}
+      - PGADMIN_SSO_CLIENT_ID=${PGADMIN_SSO_CLIENT_ID}
+      - PGADMIN_SSO_CLIENT_SECRET=${PGADMIN_SSO_CLIENT_SECRET}
+      - PGADMIN_REQUIRED_ROLE=${PGADMIN_REQUIRED_ROLE}
+      # the sign in button says "<PLATFORM_NAME> sign in"
+      - PLATFORM_NAME=${PLATFORM_NAME}
+    volumes:
+      - ${PGADMIN_DATA_VOLUME_ON_HOST}:/var/lib/pgadmin
+      - ${PGADMIN_CONFIG_VOLUME_ON_HOST}/config_local.py:/pgadmin4/config_local.py:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80${PGADMIN_PATH}/misc/ping"]
+      start_period: 60s
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      - keycloak
+    deploy:
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.pgadmin.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`${PGADMIN_PATH}`)
+        - traefik.http.routers.pgadmin.entrypoints=websecure
+        - traefik.http.services.pgadmin.loadbalancer.server.port=80
+        - traefik.swarm.network=${DOCKER_NETWORK}
+      replicas: 1
+      placement:
+        max_replicas_per_node: 1
+        constraints:
+          # set/remove this with 'docker node update --label-add/rm primary=true <node_id>'
+          - node.labels.primary == true
+      restart_policy:
+        condition: on-failure
+        delay: 3s # make sure one db has stopped and closed data files before the next comes up
+        max_attempts: 5
+        window: 1h
+      resources:
+        limits:
+          cpus: '${PGADMIN_LIMIT_CPUS}'
+          memory: 400M
+        reservations:
+          cpus: '${PGADMIN_RESERVED_CPUS}'
+          memory: 256M
+
+  # automatically backup the DB to a local folder on the mounted storage, and delete old backups
+  backup_db:
+    image: prodrigestivill/postgres-backup-local:${POSTGRES_VERSION}-alpine
+    volumes:
+      - ${POSTGRES_BACKUP_FOLDER_ON_HOST}:/backups
+    depends_on:
+      - db
+    environment:
+      - POSTGRES_HOST=db
+      - POSTGRES_USER=$POSTGRES_USER
+      - POSTGRES_PASSWORD=$POSTGRES_PASSWORD
+      - POSTGRES_DB=$DBS_TO_BACKUP
+      - POSTGRES_EXTRA_OPTS=-Z1 --schema=public --blobs --create
+      - SCHEDULE=$BACKUP_SCHEDULE # move away from hour when lots of jobs may be running. See https://pkg.go.dev/github.com/robfig/cron#hdr-CRON_Expression_Format
+      - TZ=${BACKUP_TZ}
+      - BACKUP_KEEP_DAYS=7
+      - BACKUP_KEEP_WEEKS=4
+      - BACKUP_KEEP_MONTHS=6
+    healthcheck:
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    deploy:
+      replicas: 1
+      placement:
+        max_replicas_per_node: 1
+      restart_policy:
+        condition: any
+        delay: 120s # make sure one db has stopped and closed data files before the next comes up
+      resources:
+        limits:
+          cpus: '${BACKUP_DB_LIMIT_CPUS}'
+          memory: 512M
+        reservations:
+          cpus: '${BACKUP_DB_RESERVED_CPUS}'
+          memory: 128M
+
+  redis:
+    image: redis:7
+    ulimits:
+      nofile:
+        soft: 32768
+        hard: 32768
+    deploy:
+      replicas: 1
+      placement:
+        max_replicas_per_node: 1
+        constraints:
+          # set/remove this with 'docker node update --label-add/rm primary=true <node_id>'
+          - node.labels.primary == true
+      restart_policy:
+        condition: any
+        delay: 5s # make sure one db has stopped and closed data files before the next comes up
+        max_attempts: 10
+        window: 1h
+      resources:
+        limits:
+          cpus: '${REDIS_LIMIT_CPUS}'
+          memory: 256M
+        reservations:
+          cpus: '${REDIS_RESERVED_CPUS}'
+          memory: 128M
+
+  migrate:
+    image: prefecthq/prefect:${PREFECT_IMAGE_TAG}
+    depends_on:
+      - db
+    command:  [ "/bin/sh", "-c", "sleep 80 && prefect server database upgrade -y"]
+    environment:
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD}@db:5432/${PREFECT_DATABASE_NAME}
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: on-failure
+        delay: 20s 
+        max_attempts: 3
+        window: 1h
+      resources:
+        limits:
+          cpus: '${MIGRATE_LIMIT_CPUS}'
+          memory: 1G
+        reservations:
+          cpus: '${MIGRATE_RESERVED_CPUS}'
+          memory: 512M
+
+  prefect:
+    image: prefecthq/prefect:${PREFECT_IMAGE_TAG}
+    volumes:
+      - ${PREFECT_DATA_VOLUME_ON_HOST}:/root/.prefect
+    command: prefect server start --host 0.0.0.0 --no-services
+    environment:
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD}@db:5432/${PREFECT_DATABASE_NAME}
+      - PREFECT_API_DATABASE_MIGRATE_ON_START=false
+      # UI under ${PREFECT_PATH}/, its API at ${PREFECT_PATH}/api (traefik strips the prefix,
+      # the server itself keeps the API at /api for workers and deploys inside the swarm)
+      - PREFECT_UI_SERVE_BASE=${PREFECT_PATH}
+      - PREFECT_UI_API_URL=https://${PLATFORM_HOST_NAME}${PREFECT_PATH}/api
+      # links Prefect builds (e.g. `{{ flow_run|ui_url }}` in automation notifications) open in the
+      # platform shell; the trailing / is needed, Prefect urljoins relative paths onto it
+      - PREFECT_UI_URL=https://${PLATFORM_HOST_NAME}/app${PREFECT_PATH}/
+      - PREFECT_API_URL=http://127.0.0.1:${PREFECT_PORT}/api
+      # Uncomment the following line if you want to use the 'S3 Bucket' storage block instead of the older 'S3' storage
+      # - EXTRA_PIP_PACKAGES=prefect-aws
+      - PREFECT_RESULTS_PERSIST_BY_DEFAULT=true
+      - PREFECT_SERVER_UI_SHOW_PROMOTIONAL_CONTENT=false
+      - PREFECT_SERVER_ANALYTICS_ENABLED=false
+      - PREFECT_MESSAGING_BROKER=prefect_redis.messaging
+      - PREFECT_MESSAGING_CACHE=prefect_redis.messaging
+      - PREFECT_SERVER_EVENTS_CAUSAL_ORDERING=prefect_redis.ordering
+      - PREFECT_SERVER_CONCURRENCY_LEASE_STORAGE=prefect_redis.lease_storage
+      - PREFECT_REDIS_MESSAGING_HOST=redis
+      - PREFECT_REDIS_MESSAGING_PORT=6379
+      - PREFECT_SERVER_DOCKET_URL=redis://redis:6379
+    healthcheck:
+      # test: ["CMD", "curl", "-f", "http://0.0.0.0:4200/api/health"]
+      # this is a python version of the above curl command because prefect image does not have curl. it will ensure the server is healthy before starting agents
+      test:
+        [
+          "CMD",
+          "echo",
+          "-e",
+          "import urllib.request
+
+            contents = urllib.request.urlopen(\"http://0.0.0.0:${PREFECT_PORT}/api/health\").read()",
+          "|",
+          "python"
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      - migrate
+      - db
+      - redis
+    deploy:
+      replicas: ${PREFECT_SERVER_REPLICAS}
+      restart_policy:
+        condition: any
+        delay: 20s
+      labels:
+        - traefik.enable=true
+        # Browsers sign in with Keycloak (session cookie, which also authenticates the UI's
+        # own API calls) and API clients may send a Keycloak access token as a bearer token.
+        - traefik.http.routers.prefect.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`${PREFECT_PATH}`)
+        - traefik.http.routers.prefect.entrypoints=websecure
+        - traefik.http.routers.prefect.service=prefectservice
+        - traefik.http.routers.prefect.middlewares=auth-headers-strip,prefect-sso
+        - traefik.http.middlewares.prefect-sso.forwardauth.address=http://oauth2-proxy:4180/?allowed_groups=role:${PREFECT_REQUIRED_ROLE}
+        - traefik.http.middlewares.prefect-sso.forwardauth.trustForwardHeader=false
+        - traefik.http.middlewares.prefect-sso.forwardauth.maxResponseBodySize=1048576
+        - traefik.http.middlewares.prefect-sso.forwardauth.authResponseHeaders=${SSO_AUTH_RESPONSE_HEADERS}
+        - traefik.http.middlewares.prefect-sso.forwardauth.addAuthCookiesToResponse=${SSO_COOKIE_NAME}
+        # bearer tokens / session cookies on the API (the Basic auth API key router is in
+        # docker-compose.apikey.yml, only deployed when APIKEY_AUTH_ENABLED=true)
+        - traefik.http.routers.prefect-api.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`${PREFECT_PATH}/api`)
+        - traefik.http.routers.prefect-api.entrypoints=websecure
+        - traefik.http.routers.prefect-api.service=prefectservice
+        - traefik.http.routers.prefect-api.middlewares=auth-headers-strip,prefect-sso,prefect-strip-path
+        - traefik.http.middlewares.prefect-strip-path.stripprefix.prefixes=${PREFECT_PATH}
+        # Prefect opened as a page (address bar, bookmark, link, new tab) goes into the platform
+        # shell, which notices when the sign-in ends and asks to sign in again (Prefect itself
+        # only shows an error). Frames in the shell send Sec-Fetch-Dest: iframe and the API,
+        # CLI and workers send no Sec-Fetch-* headers, so none of them are redirected.
+        - traefik.http.routers.prefect-shell.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`${PREFECT_PATH}`) && !PathPrefix(`${PREFECT_PATH}/api`) && Header(`Sec-Fetch-Dest`, `document`)
+        - traefik.http.routers.prefect-shell.priority=1000
+        - traefik.http.routers.prefect-shell.entrypoints=websecure
+        - traefik.http.routers.prefect-shell.service=prefectservice
+        - traefik.http.routers.prefect-shell.middlewares=prefect-to-shell
+        - traefik.http.middlewares.prefect-to-shell.redirectregex.regex=^https://([^/]+)${PREFECT_PATH}(.*)
+        - traefik.http.middlewares.prefect-to-shell.redirectregex.replacement=https://$${1}/app${PREFECT_PATH}$${2}
+        - traefik.http.middlewares.prefect-to-shell.redirectregex.permanent=false
+        - traefik.http.services.prefectservice.loadbalancer.server.port=${PREFECT_PORT}
+        - traefik.swarm.network=${DOCKER_NETWORK}
+        # TBC if the below is needed!
+        #- "traefik.docker.lbswarm=true"
+      placement:
+        max_replicas_per_node: ${PREFECT_SERVER_MAX_REPLICAS_PER_NODE}
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: '${PREFECT_LIMIT_CPUS}'
+          memory: 756M
+        reservations:
+          cpus: '${PREFECT_RESERVED_CPUS}'
+          memory: 512M
+
+  prefect-background:
+    image: prefecthq/prefect:${PREFECT_IMAGE_TAG}
+    command:  [ "/bin/sh", "-c", "sleep 80 && prefect server services start"]
+    environment:
+      # the automation actions run here, so their ui_url links need it too (see the prefect service)
+      - PREFECT_UI_URL=https://${PLATFORM_HOST_NAME}/app${PREFECT_PATH}/
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD}@db:5432/${PREFECT_DATABASE_NAME}
+      - PREFECT_API_DATABASE_MIGRATE_ON_START=false
+      - PREFECT_RESULTS_PERSIST_BY_DEFAULT=true
+      - PREFECT_SERVER_ANALYTICS_ENABLED=false
+      - PREFECT_MESSAGING_BROKER=prefect_redis.messaging
+      - PREFECT_MESSAGING_CACHE=prefect_redis.messaging
+      - PREFECT_SERVER_EVENTS_CAUSAL_ORDERING=prefect_redis.ordering
+      - PREFECT_SERVER_CONCURRENCY_LEASE_STORAGE=prefect_redis.lease_storage
+      - PREFECT_REDIS_MESSAGING_HOST=redis
+      - PREFECT_REDIS_MESSAGING_PORT=6379
+      - PREFECT_SERVER_DOCKET_URL=redis://redis:6379
+    # `prefect server services start` has no HTTP health endpoint of its own (only the full
+    # API server does, see the `prefect` service above) and this slim image ships neither
+    # pgrep nor ps - see https://github.com/PrefectHQ/prefect/issues/18997. Without this, the
+    # container can go silent (process still up, but no longer able to reach the redis broker
+    # it schedules through) without ever exiting, so the `restart_policy` below never kicks in
+    # and nothing gets rescheduled until someone notices and restarts it by hand. Scan /proc
+    # for the services process directly and confirm the redis broker is reachable; on repeated
+    # failure Swarm kills the unhealthy task and `restart_policy` replaces it automatically.
+    healthcheck:
+      test: |
+        python3 -c "
+        import os, socket, sys
+
+        def services_process_alive():
+            for pid in os.listdir(\"/proc\"):
+                if not pid.isdigit():
+                    continue
+                try:
+                    with open(f\"/proc/{pid}/cmdline\", \"rb\") as fh:
+                        parts = fh.read().decode(\"utf-8\", \"replace\").split(\"\x00\")
+                except OSError:
+                    continue
+                if \"services\" in parts and \"start\" in parts and any(p.endswith(\"prefect\") for p in parts):
+                    return True
+            return False
+
+        def redis_reachable():
+            host = os.environ[\"PREFECT_REDIS_MESSAGING_HOST\"]
+            port = int(os.environ[\"PREFECT_REDIS_MESSAGING_PORT\"])
+            try:
+                with socket.create_connection((host, port), timeout=5):
+                    return True
+            except OSError:
+                return False
+
+        sys.exit(0 if services_process_alive() and redis_reachable() else 1)
+        "
+      start_period: 100s
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      - migrate
+      - db
+      - redis
+    deploy:
+      replicas: ${PREFECT_SERVER_SERVICES_REPLICAS}
+      restart_policy:
+        condition: any
+        delay: 20s
+      placement:
+        max_replicas_per_node: ${PREFECT_SERVER_SERVICES_MAX_REPLICAS_PER_NODE}
+        constraints:
+          - node.role == manager
+      resources:
+        limits:
+          cpus: '${PREFECT_BACKGROUND_LIMIT_CPUS}'
+          memory: 756M
+        reservations:
+          cpus: '${PREFECT_BACKGROUND_RESERVED_CPUS}'
+          memory: 512M
+
+  prefect-worker:
+    image: prefecthq/prefect:${PREFECT_IMAGE_TAG}
+    depends_on:
+      - prefect
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - PREFECT_API_URL=http://prefect:${PREFECT_PORT}/api
+      - EXTRA_PIP_PACKAGES=prefect-docker
+      - HOST_HOSTNAME={{.Node.Hostname}}
+    # Each worker gets its own --with-healthcheck server (see
+    # https://docs.prefect.io/v3/advanced/worker-healthchecks). They share this
+    # container's network namespace, so each needs a distinct
+    # PREFECT_WORKER_WEBSERVER_PORT. The healthcheck below polls both; if either
+    # worker stops polling for work (or dies, which drops its port), Swarm marks
+    # the task unhealthy and restart_policy replaces the whole container.
+    command: [
+      "/bin/sh",
+      "-c",
+      "sleep 80 && \
+           PREFECT_WORKER_WEBSERVER_PORT=8080 prefect worker start --pool ${PREFECT_DEFAULT_WORK_POOL} --type docker -n worker-$${HOST_HOSTNAME} -l ${PREFECT_WORKER_FLOW_LIMIT} -q default -q high-priority -q low-small --with-healthcheck \
+        & \
+      sleep 80 && \
+           PREFECT_WORKER_WEBSERVER_PORT=8081 prefect worker start --pool ${PREFECT_DEFAULT_WORK_POOL} --type docker -n worker-$${HOST_HOSTNAME}-low -l ${PREFECT_WORKER_FLOW_LIMIT_LOW} -q low-big --with-healthcheck"
+    ]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python3",
+          "-c",
+          "import urllib.request as u; [u.urlopen('http://localhost:%d/health' % p, timeout=5) for p in (8080, 8081)]"
+        ]
+      start_period: 100s
+      interval: 30s
+      timeout: 15s
+      retries: 5
+    deploy:
+      mode: replicated # one worker per server
+      restart_policy:
+        condition: any
+        delay: 30s
+      replicas: ${PREFECT_WORKER_REPLICAS}
+      placement:
+            max_replicas_per_node: ${PREFECT_WORKER_MAX_REPLICAS_PER_NODE}
+            # Possible - restrict which nodes
+            # constraints: [node.hostname == some_server]
+      resources:
+        limits:
+          cpus: '${PREFECT_WORKER_LIMIT_CPUS}'
+          memory: 512M
+        reservations:
+          cpus: '${PREFECT_WORKER_RESERVED_CPUS}'
+          memory: 300M
+
+  # Files (heliopuddle) is in docker-compose.files.yml: start.sh only deploys it when
+  # FILES_ENABLED=true.
+
+  # auto-update swarm and non-swarm deployed services and containers on a cron schedule
+  gantry:
+    image: shizunge/gantry
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - "GANTRY_NODE_NAME={{.Node.Hostname}}"
+      - "GANTRY_PRE_RUN_CMD=SERVICE_NAME=gantry-prune; docker service remove $${SERVICE_NAME} 2>/dev/null; docker service create --mode global-job --name $${SERVICE_NAME} --mount type=bind,source=/var/run/docker.sock,destination=/var/run/docker.sock --entrypoint docker alpinelinux/docker-cli system prune -f; docker service logs $${SERVICE_NAME}; docker service remove $${SERVICE_NAME}; SERVICE_NAME=gantry-container; docker service remove $${SERVICE_NAME} 2>/dev/null; docker service create --mode global-job --name $${SERVICE_NAME} --mount type=bind,source=/var/run/docker.sock,destination=/var/run/docker.sock ghcr.io/nicholas-fedor/watchtower:latest --cleanup=true --label-enable --run-once=true --stop-timeout=60s --tlsverify=true; docker service logs $${SERVICE_NAME}; docker service remove $${SERVICE_NAME}; "
+      - "GANTRY_POST_RUN_CMD=echo \"This is a post run command.\";"
+      - "GANTRY_SLEEP_SECONDS=0"
+    deploy:
+      replicas: 0 # because triggered by cronjob
+      placement:
+        constraints:
+          # must run on manager to be able to update other containers in the swarm
+          - node.role==manager
+      restart_policy:
+        condition: none  # because triggered by cronjob
+      labels:
+        - swarm.cronjob.enable=true
+        - swarm.cronjob.schedule=00 07 0 * * 3 # sec min hour dom month dow: every Wednesday at 00:07
+        - swarm.cronjob.skip-running=true
+      resources:
+        limits:
+          cpus: '${GANTRY_LIMIT_CPUS}'
+          memory: 256M
+
+  cronjob:
+    image: crazymax/swarm-cronjob:latest
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    deploy:
+      placement:
+        constraints:
+          # must run on manager to read labels from other services from docker sock 
+          - node.role==manager
+      resources:
+        limits:
+          cpus: '${CRONJOB_LIMIT_CPUS}'
+          memory: 256M

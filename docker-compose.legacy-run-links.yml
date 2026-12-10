@@ -1,0 +1,18 @@
+version: '3' #needed by swarm
+
+# Links to runs from before Prefect moved under ${PREFECT_PATH} (e.g. in old notifications:
+# /runs/flow-run/<id>) open the run in the shell. Only a redirect, the shell signs in.
+# Optional: start.sh only adds this file to `docker stack deploy` when PREFECT_LEGACY_RUN_LINKS=true.
+
+services:
+  prefect:
+    deploy:
+      labels:
+        - traefik.http.routers.legacy-prefect-links.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`/runs/`)
+        - traefik.http.routers.legacy-prefect-links.priority=2
+        - traefik.http.routers.legacy-prefect-links.entrypoints=websecure
+        - traefik.http.routers.legacy-prefect-links.service=prefectservice
+        - traefik.http.routers.legacy-prefect-links.middlewares=legacy-prefect-links
+        - traefik.http.middlewares.legacy-prefect-links.redirectregex.regex=^https://([^/]+)/runs/(.*)
+        - traefik.http.middlewares.legacy-prefect-links.redirectregex.replacement=https://$${1}/app${PREFECT_PATH}/runs/$${2}
+        - traefik.http.middlewares.legacy-prefect-links.redirectregex.permanent=false

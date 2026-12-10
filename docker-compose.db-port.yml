@@ -1,0 +1,11 @@
+version: '3' #needed by swarm
+
+# Publishes the platform database on a host port, e.g. for replication or external clients.
+# Optional: start.sh only adds this file to `docker stack deploy` when DB_PUBLISH_PORT is set.
+# Remember postgresql.conf listens on every address and the db accepts password logins from
+# anywhere (the postgres image's default pg_hba.conf): firewall the port to the hosts that need it.
+
+services:
+  db:
+    ports:
+      - "${DB_PUBLISH_PORT}:5432"

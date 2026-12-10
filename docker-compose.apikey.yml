@@ -1,0 +1,67 @@
+version: '3' #needed by swarm
+
+# API key auth for programmatic clients. Optional: start.sh only adds this file to
+# `docker stack deploy` when APIKEY_AUTH_ENABLED=true, so when API keys are off the
+# apikey-auth service (and the routers/middlewares below) do not exist at all, and
+# `--prune` removes them from a running stack. With it off, Basic auth requests to the
+# prefect API fall through to the bearer/session router and get a 401 from oauth2-proxy.
+
+networks:
+  default:
+    name: ${DOCKER_NETWORK}
+    attachable: true
+
+services:
+  # A Keycloak service-account client's id and secret sent as HTTP Basic auth
+  # (e.g. PREFECT_API_AUTH_STRING=client_id:secret), exchanged with keycloak and answered
+  # with the same X-Auth-Request-* headers as oauth2-proxy.
+  # See config/apikey-auth/apikey_auth.py
+  apikey-auth:
+    image: python:${APIKEY_AUTH_PYTHON_TAG}
+    command: ["python", "/app/apikey_auth.py"]
+    environment:
+      - KEYCLOAK_INTERNAL_URL=${KEYCLOAK_INTERNAL_URL}
+      - KEYCLOAK_REALM=${KEYCLOAK_REALM}
+    volumes:
+      - ${APIKEY_AUTH_CONFIG_VOLUME_ON_HOST}:/app:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 10s
+      labels:
+        - traefik.enable=true
+        # not routed to directly, but traefik needs a port to accept the middlewares below
+        - traefik.http.services.apikey-auth.loadbalancer.server.port=8080
+        # any valid API key (apps check roles in X-Auth-Request-Groups themselves)
+        - traefik.http.middlewares.apikey.forwardauth.address=http://apikey-auth:8080/
+        - traefik.http.middlewares.apikey.forwardauth.trustForwardHeader=false
+        - traefik.http.middlewares.apikey.forwardauth.maxResponseBodySize=1048576
+        - traefik.http.middlewares.apikey.forwardauth.authResponseHeaders=${SSO_AUTH_RESPONSE_HEADERS}
+        # don't pass the API key secret on to the app
+        - traefik.http.middlewares.drop-authorization.headers.customrequestheaders.Authorization=
+        # Prefect API key access: Keycloak service-account client id/secret as Basic auth, which
+        # is what the prefect client sends with PREFECT_API_AUTH_STRING=client_id:client_secret.
+        # Lives here (not on the prefect service) so it only exists while apikey-auth does;
+        # prefectservice and prefect-strip-path are defined by the prefect service's labels.
+        - traefik.http.routers.prefect-apikey.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`${PREFECT_PATH}/api`) && HeaderRegexp(`Authorization`, `^[Bb]asic `)
+        - traefik.http.routers.prefect-apikey.entrypoints=websecure
+        - traefik.http.routers.prefect-apikey.service=prefectservice
+        - traefik.http.routers.prefect-apikey.middlewares=auth-headers-strip,prefect-apikey,drop-authorization,prefect-strip-path
+        - traefik.http.middlewares.prefect-apikey.forwardauth.address=http://apikey-auth:8080/?allowed_roles=${PREFECT_REQUIRED_ROLE}
+        - traefik.http.middlewares.prefect-apikey.forwardauth.trustForwardHeader=false
+        - traefik.http.middlewares.prefect-apikey.forwardauth.maxResponseBodySize=1048576
+        - traefik.http.middlewares.prefect-apikey.forwardauth.authResponseHeaders=${SSO_AUTH_RESPONSE_HEADERS}
+        - traefik.swarm.network=${DOCKER_NETWORK}
+      resources:
+        limits:
+          cpus: '${APIKEY_AUTH_LIMIT_CPUS}'
+          memory: 128M
+        reservations:
+          cpus: '${APIKEY_AUTH_RESERVED_CPUS}'
+          memory: 32M

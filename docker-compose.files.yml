@@ -1,0 +1,88 @@
+version: '3' #needed by swarm
+
+# Files (optional): https://${PLATFORM_HOST_NAME}${FILES_PATH}/ is heliopuddle, a catalogue of the
+# files in your data stores, one heliopuddle project per data store (config/heliopuddle/projects;
+# with none, heliopuddle makes a default project in its own data folder). start.sh only adds this
+# file to `docker stack deploy` when FILES_ENABLED=true.
+#
+# It signs people in itself with Keycloak (client ${HELIOPUDDLE_SSO_CLIENT_ID}, like pgAdmin) and
+# authorises every page and API call by the hp-* realm roles (FILES_REALM_ROLES); API clients send
+# Keycloak bearer tokens (e.g. a pipeline's service account). Its background work (indexing,
+# verifying, rules) runs as flows on the platform's Prefect, served by this process.
+#
+# Mount your data stores under FILES_ALLOWED_LOCAL_ROOTS (/datastores) with an overlay compose file
+# (EXTRA_COMPOSE_FILES) that adds volumes to this service; see docs/customising.md.
+
+networks:
+  default:
+    name: ${DOCKER_NETWORK}
+    attachable: true
+
+services:
+  heliopuddle:
+    image: ${HELIOPUDDLE_IMAGE}:${HELIOPUDDLE_IMAGE_TAG}
+    # the owner of the data stores it registers, archives and deletes files in
+    user: "${HELIOPUDDLE_RUN_AS}"
+    environment:
+      - HELIOPUDDLE_DATABASE_URL=postgresql+psycopg://${HELIOPUDDLE_DATABASE_USER}:${HELIOPUDDLE_DATABASE_PASSWORD}@db:5432/${HELIOPUDDLE_DATABASE_NAME}
+      - PREFECT_API_URL=http://prefect:${PREFECT_PORT}/api
+      # links to flow runs open in the platform shell (in a new tab), also those in flow run logs
+      - HELIOPUDDLE_PREFECT_UI_URL=https://${PLATFORM_HOST_NAME}/app${PREFECT_PATH}
+      - PREFECT_UI_URL=https://${PLATFORM_HOST_NAME}/app${PREFECT_PATH}/
+      # served under ${FILES_PATH} (traefik does not strip it), framed by the platform shell
+      - HELIOPUDDLE_API_ROOT_PATH=${FILES_PATH}
+      - HELIOPUDDLE_UI_ROOT_PATH=${FILES_PATH}
+      - HELIOPUDDLE_FRAME_ANCESTORS='self'
+      # Keycloak sign in. Browsers use the public keycloak URL (the issuer); heliopuddle reads the
+      # discovery document straight from the keycloak service, which then hands it the internal
+      # token, keys and introspection endpoints (KC_HOSTNAME_BACKCHANNEL_DYNAMIC)
+      - HELIOPUDDLE_AUTH_MODE=oidc
+      - HELIOPUDDLE_OIDC_ISSUER=${KEYCLOAK_PUBLIC_URL}/realms/${KEYCLOAK_REALM}
+      - HELIOPUDDLE_OIDC_DISCOVERY_URL=${KEYCLOAK_INTERNAL_URL}/realms/${KEYCLOAK_REALM}/.well-known/openid-configuration
+      - HELIOPUDDLE_OIDC_CLIENT_ID=${HELIOPUDDLE_SSO_CLIENT_ID}
+      - HELIOPUDDLE_OIDC_CLIENT_SECRET=${HELIOPUDDLE_SSO_CLIENT_SECRET}
+      - HELIOPUDDLE_AUTH_SECRET_KEY=${HELIOPUDDLE_AUTH_SECRET_KEY}
+      - HOME=/var/lib/heliopuddle
+      # heliopuddle serves only the local folders listed here (comma-separated); any other
+      # file:// storage location in config/heliopuddle/projects stops it starting
+      - HELIOPUDDLE_ALLOWED_LOCAL_ROOTS=${FILES_ALLOWED_LOCAL_ROOTS}
+    volumes:
+      # project YAML, one file per data store
+      - ${HELIOPUDDLE_CONFIG_VOLUME_ON_HOST}/projects:/config:ro
+      # signing key fallback, staging and rclone state (the catalogue itself is in postgres)
+      - ${HELIOPUDDLE_DATA_VOLUME_ON_HOST}:/var/lib/heliopuddle
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080${FILES_PATH}/api/v1/health', timeout=5)"]
+      start_period: 120s
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    depends_on:
+      - db
+      - keycloak
+      - prefect
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          # the data store folders are created on the primary node by install-platform.sh
+          - node.labels.primary == true
+      restart_policy:
+        condition: any
+        # it waits for its database, keycloak and prefect by failing fast and restarting
+        delay: 20s
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.files.rule=Host(`${PLATFORM_HOST_NAME}`) && PathPrefix(`${FILES_PATH}`)
+        - traefik.http.routers.files.entrypoints=websecure
+        # heliopuddle authenticates every request itself (Keycloak); never trust identity headers
+        - traefik.http.routers.files.middlewares=auth-headers-strip
+        - traefik.http.services.files.loadbalancer.server.port=8080
+        - traefik.swarm.network=${DOCKER_NETWORK}
+      resources:
+        limits:
+          cpus: '${HELIOPUDDLE_LIMIT_CPUS}'
+          memory: 2G
+        reservations:
+          cpus: '${HELIOPUDDLE_RESERVED_CPUS}'
+          memory: 256M

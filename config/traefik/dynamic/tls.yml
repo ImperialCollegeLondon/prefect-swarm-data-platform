@@ -1,0 +1,14 @@
+# Traefik dynamic config (file provider). Every HTTPS router uses the default TLS store, so
+# this one certificate is served for all public endpoints. start.sh validates (or generates a
+# self-signed) certificate before deploying and docker-compose.yml bind mounts it at these
+# fixed paths, see TLS_CERT_FILE/TLS_KEY_FILE in defaults.env.
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /etc/traefik/certs/tls.crt
+        keyFile: /etc/traefik/certs/tls.key
+  options:
+    default:
+      minVersion: VersionTLS12
+      sniStrict: false

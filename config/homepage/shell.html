@@ -1,0 +1,688 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{PLATFORM_TITLE}}</title>
+<link rel="icon" id="favicon" href="/favicon.svg" type="image/svg+xml">
+<!--
+  The platform shell, served at / and /app/*: a collapsible sidebar to move between the apps,
+  with the current app beside it. Each app gets its own iframe the first time it is opened and
+  stays loaded while you use the others, so switching apps never unloads one (pgAdmin keeps its
+  open tools, and does not ask "leave site?"). Every app is on this origin, so the shell can
+  follow the visible app's location and mirror it into its own URL (/app/pipelines/runs/...
+  shows /pipelines/runs/...), which keeps refresh, bookmarks and shared links working, also
+  through the sign-in redirect (a #fragment would be lost there). Switching apps is a history
+  entry of the shell and navigating inside an app one of its frame, so back/forward walk through
+  both. Sidebar links are the apps' real URLs, so a middle click opens a full page tab.
+  Placeholders like {{PLATFORM_NAME}} are filled in by serve.py.
+-->
+<style>
+  :root {
+    --bg: #03050d;
+    --side: #070b18;
+    --side-2: #0b1124;
+    --ink: #e9edf7;
+    --muted: #9aa6c3;
+    --faint: #5d6886;
+    --line: rgba(255, 255, 255, 0.08);
+    --hover: rgba(255, 255, 255, 0.05);
+    --flame: #ffb26b;
+    --ion: #7cc4ff;
+    --violet: #a68bff;
+    --mint: #6fe3c1;
+    --rose: #ff8fc8;
+    --wide: 248px;
+    --rail: 60px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    display: flex; overflow: hidden;
+  }
+
+  aside {
+    position: relative; z-index: 3;
+    flex: 0 0 var(--wide); width: var(--wide); height: 100%;
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 14px 10px;
+    background:
+      radial-gradient(120% 40% at 0% 0%, rgba(166, 139, 255, 0.10), transparent 60%),
+      radial-gradient(120% 40% at 0% 100%, rgba(255, 122, 69, 0.07), transparent 60%),
+      linear-gradient(180deg, var(--side-2), var(--side));
+    border-right: 1px solid var(--line);
+    transition: flex-basis .2s ease, width .2s ease;
+    overflow: hidden;
+  }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 2px 10px; min-height: 40px; }
+  .brand {
+    display: flex; align-items: center; gap: 10px; min-width: 0;
+    color: var(--ink); text-decoration: none; white-space: nowrap;
+    letter-spacing: 0.14em; text-transform: uppercase; font-size: 11px; font-weight: 600;
+    padding: 6px;
+  }
+  .brand svg { flex: 0 0 26px; width: 26px; height: 26px; }
+  .icon-btn {
+    flex: 0 0 32px; width: 32px; height: 32px; display: grid; place-items: center;
+    background: transparent; border: 1px solid transparent; border-radius: 8px;
+    color: var(--muted); cursor: pointer;
+  }
+  .icon-btn:hover, .icon-btn:focus-visible { background: var(--hover); color: var(--ink); border-color: var(--line); outline: none; }
+  .icon-btn svg { width: 18px; height: 18px; transition: transform .2s ease; }
+
+  nav, .bottom { display: flex; flex-direction: column; gap: 2px; }
+  .bottom { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+  .section { color: var(--faint); font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; padding: 12px 12px 6px; white-space: nowrap; }
+
+  .item {
+    --accent: var(--muted);
+    position: relative; display: flex; align-items: center; gap: 12px;
+    height: 40px; padding: 0 10px; border-radius: 10px;
+    color: var(--muted); text-decoration: none; white-space: nowrap; font-size: 14px;
+    background: none; border: 0; width: 100%; cursor: pointer; font: inherit; text-align: left;
+  }
+  .item svg { flex: 0 0 20px; width: 20px; height: 20px; }
+  .item .label { overflow: hidden; text-overflow: ellipsis; }
+  .item:hover, .item:focus-visible { background: var(--hover); color: var(--ink); outline: none; }
+  .item.active { color: var(--ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .item.active::before {
+    content: ""; position: absolute; left: -10px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0;
+    background: var(--accent);
+  }
+  .item.active svg, .item:hover svg { color: var(--accent); }
+  .item.no-access { opacity: .35; cursor: not-allowed; }
+  .item.no-access:hover { background: none; color: var(--muted); }
+  .item.no-access:hover svg { color: inherit; }
+  /* Home on the home page: hidden, but keeps its space so nothing below it moves */
+  .item.here { visibility: hidden; }
+
+  /* "open in its own tab", next to the app being shown */
+  .row { position: relative; display: flex; align-items: center; }
+  .row .item { flex: 1 1 auto; min-width: 0; }
+  .row .item.active { padding-right: 40px; }
+  .pop {
+    position: absolute; right: 6px; top: 6px; width: 28px; height: 28px;
+    display: none; place-items: center; border-radius: 7px; border: 1px solid transparent;
+    background: none; color: var(--muted); cursor: pointer;
+  }
+  .pop svg { width: 15px; height: 15px; }
+  .pop:hover, .pop:focus-visible { color: var(--ink); background: rgba(255,255,255,.08); border-color: var(--line); outline: none; }
+  .row.current .pop { display: grid; }
+  body.collapsed .row.current .pop { display: none; }
+  body.collapsed .row .item.active { padding-right: 0; }
+  /* the apps' accents are set by serve.py (apps.json) */
+  .home      { --accent: var(--ink); }
+  .account   { --accent: var(--violet); }
+
+  .who { display: flex; align-items: center; gap: 12px; padding: 8px 6px 4px; min-height: 48px; white-space: nowrap; }
+  .avatar {
+    flex: 0 0 32px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+    background: linear-gradient(135deg, var(--violet), var(--ion)); color: #0b1020; font-weight: 700; font-size: 13px;
+  }
+  .who .name { font-size: 13px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+  .who .sub { font-size: 11px; color: var(--faint); }
+
+  main { position: relative; flex: 1 1 auto; height: 100%; min-width: 0; background: var(--bg); }
+  /* every app keeps its own frame; the others stay loaded (and sized) underneath, just hidden */
+  #frames iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: var(--bg); }
+  #frames iframe.off { visibility: hidden; pointer-events: none; }
+  .loading {
+    position: absolute; top: 0; left: 0; height: 2px; width: 0; z-index: 2;
+    background: linear-gradient(90deg, var(--violet), var(--ion), var(--flame));
+    opacity: 0; transition: width 2s ease-out, opacity .3s ease;
+  }
+  body.busy .loading { width: 80%; opacity: 1; }
+
+  /* collapsed: a rail of icons, labels as tooltips */
+  body.collapsed aside { flex-basis: var(--rail); width: var(--rail); }
+  body.collapsed .brand .text, body.collapsed .label, body.collapsed .section,
+  body.collapsed .who > div { display: none; }
+  body.collapsed .top { flex-direction: column; gap: 8px; }
+  body.collapsed #collapse svg { transform: rotate(180deg); }
+  body.collapsed .item { justify-content: center; padding: 0; }
+  body.collapsed .who { justify-content: center; padding: 8px 0 4px; }
+
+  /* small screens: the rail stays, the expanded sidebar slides over the app */
+  .scrim { display: none; }
+  @media (max-width: 760px) {
+    aside { position: absolute; left: 0; top: 0; bottom: 0; box-shadow: 0 0 40px rgba(0,0,0,.6); }
+    main { margin-left: var(--rail); }
+    body:not(.collapsed) .scrim { display: block; position: absolute; inset: 0; z-index: 2; background: rgba(0,0,0,.45); }
+  }
+  /* the sign-in has ended: asks to sign in again, over the apps (the sidebar still works) */
+  .expired {
+    position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; padding: 16px;
+    background: rgba(3, 5, 13, 0.78); backdrop-filter: blur(3px);
+  }
+  .expired[hidden] { display: none; }
+  .expired .box {
+    max-width: 380px; padding: 24px; border-radius: 14px; text-align: center;
+    background: var(--side-2); border: 1px solid var(--line); box-shadow: 0 20px 60px rgba(0,0,0,.5);
+  }
+  .expired h2 { margin: 0 0 8px; font-size: 17px; font-weight: 600; }
+  .expired p { margin: 0 0 18px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .expired button {
+    font: inherit; font-weight: 600; font-size: 14px; color: #0b1020; cursor: pointer;
+    padding: 10px 18px; border: 0; border-radius: 9px; background: linear-gradient(135deg, var(--violet), var(--ion));
+  }
+  .expired button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { aside, .icon-btn svg, .loading { transition: none; } }
+</style>
+</head>
+<body data-name="{{PLATFORM_NAME}}" data-title="{{PLATFORM_TITLE}}" data-keycloak="{{KEYCLOAK_PATH}}">
+<aside id="sidebar" aria-label="Platform navigation">
+  <div class="top">
+    <a class="brand" data-app="home" href="/home/" title="{{PLATFORM_NAME}} home">
+      <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
+        <circle cx="16" cy="16" r="5" fill="#ffb26b"/>
+        <ellipse cx="16" cy="16" rx="14" ry="6" stroke="#7cc4ff" stroke-width="1.4" transform="rotate(-28 16 16)"/>
+        <circle cx="27.2" cy="9.6" r="1.8" fill="#a68bff"/>
+      </svg>
+      <span class="text">{{PLATFORM_NAME}}</span>
+    </a>
+    <button class="icon-btn" id="collapse" type="button" aria-label="Collapse sidebar" aria-expanded="true" title="Collapse sidebar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg>
+    </button>
+  </div>
+
+  <nav>
+    <a class="item home" data-app="home" href="/home/" title="Home">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 11 12 4l8.5 7"/><path d="M5.5 9.5V20h13V9.5"/></svg>
+      <span class="label">Home</span>
+    </a>
+    <div class="section">Apps</div>
+{{SHELL_NAV}}
+  </nav>
+
+  <div class="bottom">
+    <div class="row">
+      <a class="item account" data-app="account" href="{{KEYCLOAK_ACCOUNT_URL}}" title="Your account">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.6 18.4c1.2-2 3.1-3 5.4-3s4.2 1 5.4 3"/></svg>
+        <span class="label">Your account</span>
+      </a>
+      <button class="pop" type="button" title="Open Your account in its own tab" aria-label="Open Your account in its own tab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+    </div>
+    <a class="item" id="signout" href="/oauth2/sign_out" target="_top" title="Sign out">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 16l-4-4 4-4M6 12h10"/></svg>
+      <span class="label">Sign out</span>
+    </a>
+    <div class="who" id="who" title="">
+      <span class="avatar" id="avatar">·</span>
+      <div><div class="name" id="name">Signed in</div><div class="sub" id="sub"></div></div>
+    </div>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+
+<main>
+  <div class="loading" aria-hidden="true"></div>
+  <div id="frames"><!-- one iframe per app, created on first use and kept loaded --></div>
+  <div class="expired" id="expired" role="alertdialog" aria-modal="true" aria-labelledby="expired-title" aria-describedby="expired-text" hidden>
+    <div class="box">
+      <h2 id="expired-title">Your sign-in has expired</h2>
+      <p id="expired-text">Sign in again to carry on. The apps reload once you are signed in.</p>
+      <button type="button" id="signin">Sign in again</button>
+    </div>
+  </div>
+  <noscript><p style="padding:24px">The platform needs JavaScript. <a href="/home/" style="color:#7cc4ff">Open the home page</a>.</p></noscript>
+</main>
+
+<script>
+(function () {
+  "use strict";
+  var HOME = "/home/";
+  var PREFIX = "/app";
+
+  // If an app ever navigates its frame to the shell (e.g. after signing out and back in),
+  // don't nest a shell in the shell: take over the whole window instead.
+  if (window.top !== window.self) {
+    window.top.location.replace(window.location.href);
+    return;
+  }
+
+  var body = document.body;
+  var holder = document.getElementById("frames");
+  // the sidebar entries that open an app (not sign out)
+  var items = Array.prototype.slice.call(document.querySelectorAll("a.item[data-app], a.brand"));
+  var homeItem = document.querySelector("a.item.home");
+  function itemFor(key) { return items.filter(function (a) { return a.dataset.app === key; })[0]; }
+  // an app with its own session (pgAdmin): never reloaded, its refused calls are its own business
+  function ownSession(key) { var a = itemFor(key); return !!a && "ownSession" in a.dataset; }
+  var favicon = document.getElementById("favicon");
+  var DEFAULT_ICON = favicon.href;
+
+  // --- the sidebar ---------------------------------------------------------------------------
+  function store(key, value) {
+    try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); }
+    catch (e) { return null; }
+  }
+  function setCollapsed(on) {
+    body.classList.toggle("collapsed", on);
+    var btn = document.getElementById("collapse");
+    btn.setAttribute("aria-expanded", String(!on));
+    btn.setAttribute("aria-label", on ? "Expand sidebar" : "Collapse sidebar");
+    btn.title = btn.getAttribute("aria-label");
+  }
+  var small = window.matchMedia("(max-width: 760px)");
+  var saved = store("platform-shell-collapsed");
+  setCollapsed(small.matches || saved === "1");
+  document.getElementById("collapse").addEventListener("click", function () {
+    var on = !body.classList.contains("collapsed");
+    setCollapsed(on);
+    if (!small.matches) store("platform-shell-collapsed", on ? "1" : "0");
+  });
+  document.getElementById("scrim").addEventListener("click", function () { setCollapsed(true); });
+
+  // which app a path belongs to: the most specific sidebar entry it is under
+  // (data-also: more paths that belong to an entry, e.g. the sign in page of User admin)
+  var prefixes = [];
+  items.filter(function (a) { return a.classList.contains("item"); }).forEach(function (a) {
+    var paths = [new URL(a.href, location.href).pathname].concat((a.dataset.also || "").split(" ").filter(Boolean));
+    paths.forEach(function (path) { prefixes.push({ el: a, path: path.replace(/\/$/, "") }); });
+  });
+  function entryFor(path) {
+    var best = null;
+    path = path.split(/[?#]/)[0];
+    prefixes.forEach(function (p) {
+      if ((path === p.path || path.indexOf(p.path + "/") === 0) && (!best || p.path.length > best.path.length)) best = p;
+    });
+    return best ? best.el : homeItem;
+  }
+  function highlight(key) {
+    items.forEach(function (a) {
+      if (!a.classList.contains("item")) return;
+      var on = a.dataset.app === key;
+      a.classList.toggle("active", on);
+      if (a.parentNode.classList.contains("row")) a.parentNode.classList.toggle("current", on);
+      if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    // no link to the page you are on (its space is kept, so the entries below do not move)
+    homeItem.classList.toggle("here", key === "home");
+  }
+
+  // --- one frame per app ---------------------------------------------------------------------
+  // only paths on this origin, never a protocol-relative or other URL
+  function safePath(p) { return /^\/(?![\/\\])/.test(p || "") ? p : null; }
+  function wanted() {
+    var p = location.pathname.indexOf(PREFIX + "/") === 0 ? location.pathname.slice(PREFIX.length) : "";
+    return safePath(p + location.search + location.hash) || HOME;
+  }
+  function locationOf(frame) {
+    try {
+      var l = frame.contentWindow.location;
+      return l.origin === location.origin ? safePath(l.pathname + l.search + l.hash) : null;
+    } catch (e) { return null; }  // not same origin (should not happen), leave the URL alone
+  }
+  function shellUrl(path) { return path === HOME ? "/" : PREFIX + path; }
+
+  var frames = {}, current = null, lastTitle = null;
+
+  function show(key) {
+    current = key;
+    Object.keys(frames).forEach(function (k) { frames[k].classList.toggle("off", k !== key); });
+    highlight(key);
+    lastTitle = null;
+    sync();
+  }
+
+  function frameFor(key, src) {
+    if (frames[key]) return frames[key];
+    var frame = document.createElement("iframe");
+    frame.name = "app-" + key;
+    frame.title = (items.filter(function (a) { return a.dataset.app === key; })[0] || homeItem).title;
+    frame.addEventListener("load", function () {
+      if (key === current) body.classList.remove("busy");
+      watch(frame, key);
+      // back/forward into an app that is not showing: show it (not when the shell reloaded it)
+      var recovering = frame.dataset.recovering;
+      delete frame.dataset.recovering;
+      delete frame.dataset.stale;
+      if (key !== current && frame.dataset.loaded && !recovering) show(key);
+      frame.dataset.loaded = "1";
+      sync();
+    });
+    frames[key] = frame;
+    holder.appendChild(frame);
+    if (key === current || current === null) body.classList.add("busy");
+    frame.src = src;
+    return frame;
+  }
+
+  // open a URL from the sidebar or the home page: in its app's frame, a new history entry
+  function open(href) {
+    var path = safePath(new URL(href, location.href).pathname + new URL(href, location.href).search);
+    if (!path) return;
+    var key = entryFor(path).dataset.app;
+    if (key === current) return;  // already showing (reloading it could lose work, e.g. pgAdmin)
+    var isNew = !frames[key];
+    frameFor(key, path);
+    // the new entry first: show() keeps the current entry's URL on the app being shown
+    history.pushState({ app: key }, "", shellUrl(isNew ? path : (locationOf(frames[key]) || path)));
+    show(key);
+  }
+  window.platformShellOpen = open;  // for the home page's cards
+
+  // signing out: close the apps first, so none of them (pgAdmin) asks "leave site?"
+  document.getElementById("signout").addEventListener("click", function () { holder.innerHTML = ""; frames = {}; });
+
+  items.forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (a.getAttribute("aria-disabled") === "true") { e.preventDefault(); return; }
+      // a middle/ctrl/shift click opens the app's own page in a new tab, as for any link
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      if (small.matches) setCollapsed(true);
+      open(a.href);
+    });
+  });
+
+  // back/forward across app switches
+  window.addEventListener("popstate", function (e) {
+    var key = e.state && e.state.app;
+    if (!key) key = entryFor(wanted()).dataset.app;
+    frameFor(key, wanted());
+    show(key);
+  });
+
+  // keep the shell's URL, title and icon on the app being shown
+  function sync() {
+    var frame = frames[current];
+    if (!frame) return;
+    var p = locationOf(frame);
+    if (p && shellUrl(p) !== location.pathname + location.search + location.hash) {
+      // replace, never push: the app's own navigation already made the history entry
+      history.replaceState({ app: current }, "", shellUrl(p));
+    }
+    var t = null, icon = null;
+    try {
+      t = frame.contentDocument.title;
+      // the first icon for the current colour scheme (apps list light and dark ones)
+      var links = frame.contentDocument.querySelectorAll('link[rel~="icon"]');
+      for (var i = 0; i < links.length && !icon; i++) {
+        if (!links[i].media || window.matchMedia(links[i].media).matches) icon = links[i].href;
+      }
+    } catch (e) { /* ignore */ }
+    if (t !== lastTitle) {
+      lastTitle = t;
+      document.title = t && t.indexOf(body.dataset.name) !== 0 ? t + " · " + body.dataset.name : body.dataset.title;
+    }
+    // the tab icon follows the app, like the title
+    icon = icon || DEFAULT_ICON;
+    if (favicon.href !== icon) favicon.href = icon;
+  }
+
+  // single page apps change location with pushState, which fires no event the shell can see,
+  // so wrap each frame's history functions on every load (and poll, as a safety net)
+  function watch(frame, key) {
+    var w;
+    try { w = frame.contentWindow; w.location.href; } catch (e) { return; }
+    ["pushState", "replaceState"].forEach(function (name) {
+      var original = w.history[name];
+      if (original.__platformShell) return;
+      var wrapped = function () { var r = original.apply(this, arguments); setTimeout(sync, 0); return r; };
+      wrapped.__platformShell = true;
+      w.history[name] = wrapped;
+    });
+    // back/forward inside an app that is not showing: show it
+    w.addEventListener("popstate", function () { if (key !== current) show(key); else sync(); });
+    w.addEventListener("hashchange", sync);
+    // a refused call (401) or a script that failed to load (redirected to the sign-in page) means
+    // the sign-in may have ended: check now, and reload this app once signed in again. pgAdmin
+    // and other apps with a session of their own (data-own-session) are left alone
+    if (!ownSession(key)) {
+      var hurt = function () {
+        frame.dataset.stale = "1";
+        // a burst of refused calls makes one check, at most one every 2 s
+        if (hurtTimer) return;
+        hurtTimer = setTimeout(function () { hurtTimer = null; checkSoon(true); },
+          Math.max(0, 2000 - (Date.now() - lastCheck)));
+      };
+      if (w.fetch && !w.fetch.__platformShell) {
+        var originalFetch = w.fetch;
+        var wrappedFetch = function () {
+          return originalFetch.apply(w, arguments).then(function (r) { if (r.status === 401) hurt(); return r; });
+        };
+        wrappedFetch.__platformShell = true;
+        w.fetch = wrappedFetch;
+      }
+      var xhr = w.XMLHttpRequest && w.XMLHttpRequest.prototype;
+      if (xhr && !xhr.send.__platformShell) {
+        var originalSend = xhr.send;
+        xhr.send = function () {
+          this.addEventListener("loadend", function () { if (this.status === 401) hurt(); });
+          return originalSend.apply(this, arguments);
+        };
+        xhr.send.__platformShell = true;
+      }
+      w.addEventListener("error", function (e) {
+        var t = e.target;
+        if (t && (t.tagName === "SCRIPT" || t.tagName === "LINK")) hurt();
+      }, true);
+      // the Prefect UI (v2) fires this when an API call is refused
+      w.addEventListener("auth:unauthorized", hurt);
+    }
+    w.addEventListener("beforeunload", function () { if (key === current) body.classList.add("busy"); });
+  }
+  setInterval(sync, 1000);
+
+  document.querySelectorAll(".pop").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var path = locationOf(frames[current]) || wanted();
+      // Prefect opened as a page goes into a shell (see the prefect-shell router), so go straight
+      // there; so does any app marked data-shell-popout
+      var entry = itemFor(current);
+      window.open(entry && "shellPopout" in entry.dataset ? shellUrl(path) : path, "_blank", "noopener");
+    });
+  });
+
+  var first = entryFor(wanted()).dataset.app;
+  current = first;
+  frameFor(first, wanted());
+  show(first);
+  history.replaceState({ app: first }, "", location.href);
+
+  // --- who is signed in, and which apps they have a role for ---------------------------------
+  // no role for an app: greyed out and inert (no address left to follow, by any kind of click).
+  // Checked again after signing in again (roles may have changed), so keep the link to restore it
+  function setAccess(el, allowed) {
+    if (!("link" in el.dataset)) { el.dataset.link = el.getAttribute("href") || ""; el.dataset.label = el.title; }
+    el.classList.toggle("no-access", !allowed);
+    if (allowed) {
+      el.removeAttribute("aria-disabled");
+      el.removeAttribute("tabindex");
+      el.setAttribute("href", el.dataset.link);
+      el.title = el.dataset.label;
+    } else {
+      el.setAttribute("aria-disabled", "true");
+      el.setAttribute("tabindex", "-1");
+      el.removeAttribute("href");
+      el.title = el.dataset.label + " (needs " + (/\*$/.test(el.dataset.role) ? "an " : "the ") + el.dataset.role + " role)";
+    }
+  }
+  // oauth2-proxy lists realm roles as "role:<name>"; a role ending in * matches every role that
+  // starts with the rest (Files: any hp-* role, global or for one project such as hp-reader:myproject)
+  function hasRole(groups, role) {
+    if (/\*$/.test(role)) {
+      var prefix = "role:" + role.slice(0, -1);
+      return groups.some(function (g) { return g.indexOf(prefix) === 0; });
+    }
+    return groups.indexOf("role:" + role) !== -1;
+  }
+  function loadUser() {
+    fetch("/oauth2/userinfo", { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (info) {
+        if (!info) return;
+        var name = info.preferredUsername || info.email || info.user || "";
+        document.getElementById("name").textContent = name;
+        document.getElementById("sub").textContent = info.email || "";
+        document.getElementById("avatar").textContent = name.slice(0, 1).toUpperCase();
+        document.getElementById("who").title = name;
+        var groups = info.groups || [];
+        document.querySelectorAll(".item[data-role]").forEach(function (el) {
+          setAccess(el, hasRole(groups, el.dataset.role));
+        });
+      })
+      .catch(function () {});
+  }
+  loadUser();
+
+  // --- the sign-in ending --------------------------------------------------------------------
+  // oauth2-proxy refreshes the session from Keycloak every 5 minutes. Once Keycloak ends the
+  // session (idle or max lifetime) the apps just get 401s and broken pages, and none of them
+  // goes to the sign-in page, so the shell checks the sign-in itself:
+  //   - when the tab is shown or focused, comes back online (waking from sleep), when the
+  //     Prefect UI reports a refused call, and every 4.5 minutes while the tab is visible
+  //   - signed out: sign in again in a hidden frame. Still signed in to Keycloak (e.g. redis
+  //     lost the session) this needs no prompt; otherwise ask, and sign in in a popup
+  //   - signed in again: reload the apps (not pgAdmin or another data-own-session app: it has its
+  //     own session and open tools)
+  var CHECK_EVERY = 270000;
+  var RENEW_URL = "/oauth2/start?rd=" + encodeURIComponent("/home/renewed");
+  var RENEWED = "platform-session-renewed";
+  var KEYCLOAK = body.dataset.keycloak || "/auth";
+  var modal = document.getElementById("expired");
+  var signin = document.getElementById("signin");
+  var session = "ok";  // ok | checking | renewing | expired
+  var lastCheck = 0, checkTimer = null, renewFrame = null, renewTimer = null, hurtTimer = null;
+
+  // true: signed in, false: signed out (401), null: no answer (offline, proxy restarting): ask later
+  function signedIn() {
+    return fetch("/oauth2/auth", { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) { return r.ok ? true : r.status === 401 ? false : null; }, function () { return null; });
+  }
+  function schedule() {
+    clearTimeout(checkTimer);
+    if (session === "ok" && document.visibilityState === "visible") checkTimer = setTimeout(check, CHECK_EVERY);
+  }
+  function check() {
+    if (session !== "ok") return;
+    session = "checking";
+    lastCheck = Date.now();
+    signedIn().then(function (yes) {
+      if (yes === false) { renew(); return; }
+      session = "ok";
+      // signed in, yet an app saw a refused call: another tab signed in again first, so recover it
+      if (yes === true) reloadApps("checked");
+      schedule();
+    });
+  }
+  // events come in bursts (visible + focus), so at most one check every 10 s unless forced
+  function checkSoon(force) {
+    if (document.visibilityState !== "visible") return;
+    if (session === "expired") {
+      // signed in again in another tab?
+      signedIn().then(function (yes) { if (yes === true && session === "expired") renewed(); });
+      return;
+    }
+    if (force || Date.now() - lastCheck > 10000) check(); else schedule();
+  }
+
+  function stopRenew() {
+    clearTimeout(renewTimer);
+    if (renewFrame) { renewFrame.remove(); renewFrame = null; }
+  }
+  function renew() {
+    session = "renewing";
+    stopRenew();
+    renewFrame = document.createElement("iframe");
+    renewFrame.hidden = true;
+    renewFrame.title = "Signing in again";
+    renewFrame.addEventListener("load", function () {
+      var path = null;
+      try { path = renewFrame.contentWindow.location.pathname; } catch (e) { /* not readable: failed */ }
+      // ended on the Keycloak sign-in page (or an error page): a sign-in is needed
+      if (path === null || path.indexOf(KEYCLOAK + "/") === 0) expired();
+    });
+    renewTimer = setTimeout(expired, 10000);
+    renewFrame.src = RENEW_URL;
+    body.appendChild(renewFrame);
+  }
+  function expired() {
+    if (session !== "renewing") return;
+    stopRenew();
+    session = "expired";
+    clearTimeout(checkTimer);
+    setModal(true);
+  }
+  function renewed() {
+    var asked = session === "expired";
+    stopRenew();
+    session = "ok";
+    setModal(false);
+    reloadApps(asked ? "all" : "renewed");
+    loadUser();
+    lastCheck = Date.now();
+    schedule();
+  }
+  // the prompt is modal: the sidebar and apps behind it are inert (no focus, no clicks) while it
+  // shows, and focus goes back where it was when it closes
+  var returnFocus = null;
+  function setModal(on) {
+    if (on === !modal.hidden) return;
+    modal.hidden = !on;
+    [document.getElementById("sidebar"), document.getElementById("scrim"), holder].forEach(function (el) {
+      if (el) el.inert = on;
+    });
+    if (on) {
+      returnFocus = document.activeElement;
+      signin.focus();
+    } else {
+      if (returnFocus && returnFocus.isConnected && returnFocus.focus) returnFocus.focus();
+      returnFocus = null;
+    }
+  }
+
+  // reload the apps that need it (never a data-own-session app; the selected app stays selected). A frame left on
+  // the Keycloak sign-in page goes back to its app, the others reload in place.
+  //   "all": after the prompt (signed out a while), every app
+  //   "renewed": after a silent renewal, apps that saw a refused call or a failed script, or are
+  //     on the sign-in page
+  //   "checked": the same, when a check finds the sign-in fine (another tab signed in again);
+  //     at most once every 5 minutes per app, so an unrelated failure cannot keep reloading it
+  var RECOVER_EVERY = 300000;
+  function reloadApps(mode) {
+    Object.keys(frames).forEach(function (key) {
+      var frame = frames[key];
+      if (ownSession(key) || !frame.dataset.loaded) return;  // still loading: leave it be
+      var path = locationOf(frame);
+      var stranded = !path || /\/(protocol\/openid-connect|login-actions)\//.test(path);
+      if (mode !== "all" && !stranded && !frame.dataset.stale) return;
+      if (mode === "checked") {
+        if (Date.now() - Number(frame.dataset.recoveredAt || 0) < RECOVER_EVERY) return;
+        frame.dataset.recoveredAt = String(Date.now());
+      }
+      frame.dataset.recovering = "1";
+      var entry = items.filter(function (a) { return a.dataset.app === key; })[0];
+      if (stranded) {
+        var link = entry && (entry.getAttribute("href") || entry.dataset.link);
+        if (link) frame.src = new URL(link, location.href).pathname;
+        else delete frame.dataset.recovering;
+        return;
+      }
+      try { frame.contentWindow.location.reload(); } catch (e) { frame.src = path; }
+    });
+  }
+
+  signin.addEventListener("click", function () {
+    var popup = window.open(RENEW_URL, "platform-sign-in", "popup,width=520,height=720");
+    if (!popup) location.reload();  // popups blocked: sign in in this tab (the shell keeps its URL)
+  });
+  window.addEventListener("message", function (e) {
+    if (e.origin !== location.origin || e.data !== RENEWED) return;
+    if (session === "renewing" || session === "expired") renewed();
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") checkSoon(); else clearTimeout(checkTimer);
+  });
+  window.addEventListener("focus", function () { checkSoon(); });
+  window.addEventListener("online", function () { checkSoon(true); });
+  lastCheck = Date.now();  // just loaded, so just signed in
+  schedule();
+})();
+</script>
+</body>
+</html>
