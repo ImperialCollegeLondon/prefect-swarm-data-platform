@@ -127,3 +127,25 @@ Everything the platform stores is under `/srv/swarm-data-platform`. Delete that 
 `install-platform.sh` keeps a copy of the previous installation, settings included, in a
 `/tmp/<PROJECT_NAME>-<date>-...` folder only root can read. Delete those when you no longer need
 them.
+
+
+## SSH deploying (local/quick start)
+
+If you want to actually use the SSH deploy functionality it is possible to do so locally e.g. to your own machine (`ENVIRONMENT=dev`, settings in `deploy/envs/dev/`,
+git-ignored):
+
+```bash
+# on the target server (localhost!) make sure ssh is installed and running
+sudo apt install -y openssh-server
+sudo systemctl start sshd
+ssh-keyscan -H localhost >> ~/.ssh/known_hosts
+cat ~/.ssh/id_rsa.pub >> ~/.ssh/authorized_keys
+
+# grant the user passwordless sudo for the work script, in /etc/sudoers.d/YOUR_USERNAME:
+# YOUR_USERNAME ALL=(ALL) NOPASSWD: /tmp/deploy-mag-lab-data-platform/work.sh
+
+# deploy the platform locally
+KEYFILE=~/.ssh/id_rsa ENVIRONMENT=dev SERVER=$USER@localhost deploy/deploy.sh
+# deploy the example app locally
+KEYFILE=~/.ssh/id_rsa ENVIRONMENT=dev SERVER=$USER@localhost deploy/deploy.sh install-app.sh hello
+```
