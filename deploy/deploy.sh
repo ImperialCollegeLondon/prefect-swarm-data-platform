@@ -80,6 +80,9 @@ function check_args
 function check_ssh
 {
     SSH_OPTS=(-p "$PORT")
+    # a quoted leading ~ is not expanded by the shell, and rsync needs it expanded
+    # because the ssh command is passed to it as a %q-escaped string (~ -> \~)
+    KEYFILE="${KEYFILE/#\~/$HOME}"
     if [ -n "$KEYFILE" ]; then
         SSH_OPTS+=(-i "$KEYFILE")
     else
