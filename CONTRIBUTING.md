@@ -1,6 +1,9 @@
 # Contributing
 
-Thanks for helping. Issues and pull requests are welcome.
+Thanks for helping. Bugs and fixes for them in pull requests are welcome however new features and significant changes will probably be rejected (we are busy and cautious!) - so open an issue to discuss them before doing any work.
+
+
+Some house rules: 
 
 - **Keep the platform generic.** Anything specific to one organisation (names, hosts, paths,
   branding, its pipelines) belongs in that organisation's site repository, through the extension
@@ -8,19 +11,6 @@ Thanks for helping. Issues and pull requests are welcome.
   setting or a hook rather than a special case.
 - **Document every setting.** A new setting goes in the right `env/*.env` file with a comment,
   and in [docs/configuration.md](docs/configuration.md). `tests/docs` checks this.
-- **Never put a secret on a command line**, in logs, or in `env/shared*.env`. See
+- **Think about security**, follow OWASP top 10, and never put a secret on a command line or in logs, etc`. See
   [docs/security.md](docs/security.md#secrets).
-- **Run the checks:**
-
-    ```bash
-    uv run --group dev ruff check .
-    shellcheck -x -S warning start.sh stop.sh keycloak.sh lib/*.sh deploy/deploy.sh deploy/scripts/*.sh
-    uv run --group test pytest tests/docs
-    uv run --group docs mkdocs build --strict
-    ./run_tests.sh        # the deploy tests, for any change to the scripts, compose files or config
-    ```
-
-    The deploy tests run a real deploy in docker-in-docker and catch what static checks miss.
-    See [docs/testing.md](docs/testing.md).
-- Add a line to [CHANGELOG.md](CHANGELOG.md) for anything a site would notice. Call out
-  changes that need a site to act, such as a renamed setting.
+- **Reliability is important** Follow the existing patterns and conventions in the repository, changes are well tested and reviewed before merging.
