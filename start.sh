@@ -31,9 +31,25 @@ function run
     "$@"
 }
 
+# The compose files put database passwords into connection URLs, where characters such as
+# @ / : # ? % + must be percent-encoded. Export <NAME>_URLENCODED for each, for those URLs to use.
+# The password goes in through the environment, never on a command line.
+function url_encode_passwords
+{
+    local var
+    for var in PREFECT_DATABASE_PASSWORD HELIOPUDDLE_DATABASE_PASSWORD; do
+        local encoded
+        encoded=$(URL_ENCODE_VALUE="${!var-}" python3 -c \
+            "import os, urllib.parse; print(urllib.parse.quote(os.environ['URL_ENCODE_VALUE'], safe=''))") \
+            || { echo "ERROR: could not URL-encode $var (is python3 installed?)" >&2; exit 1; }
+        export "${var}_URLENCODED=$encoded"
+    done
+}
+
 function load_env_variables
 {
     load_env "$SCRIPT_DIR" "$ENV_NAME" platform
+    url_encode_passwords
     PULL_IMAGES=${PULL_IMAGES:-true}
     echo -e "\nStarting on $HOSTNAME for $ENV_NAME environment (running as $USER in $PWD)  ======="
 }

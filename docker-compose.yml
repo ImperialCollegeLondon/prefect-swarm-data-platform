@@ -465,7 +465,7 @@ services:
       - db
     command:  [ "/bin/sh", "-c", "sleep 80 && prefect server database upgrade -y"]
     environment:
-      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD}@db:5432/${PREFECT_DATABASE_NAME}
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD_URLENCODED}@db:5432/${PREFECT_DATABASE_NAME}
     deploy:
       replicas: 1
       restart_policy:
@@ -487,7 +487,7 @@ services:
       - ${PREFECT_DATA_VOLUME_ON_HOST}:/root/.prefect
     command: prefect server start --host 0.0.0.0 --no-services
     environment:
-      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD}@db:5432/${PREFECT_DATABASE_NAME}
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD_URLENCODED}@db:5432/${PREFECT_DATABASE_NAME}
       - PREFECT_API_DATABASE_MIGRATE_ON_START=false
       # UI under ${PREFECT_PATH}/, its API at ${PREFECT_PATH}/api (traefik strips the prefix,
       # the server itself keeps the API at /api for workers and deploys inside the swarm)
@@ -589,7 +589,7 @@ services:
     environment:
       # the automation actions run here, so their ui_url links need it too (see the prefect service)
       - PREFECT_UI_URL=https://${PLATFORM_HOST_NAME}/app${PREFECT_PATH}/
-      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD}@db:5432/${PREFECT_DATABASE_NAME}
+      - PREFECT_API_DATABASE_CONNECTION_URL=postgresql+asyncpg://${PREFECT_DATABASE_USER}:${PREFECT_DATABASE_PASSWORD_URLENCODED}@db:5432/${PREFECT_DATABASE_NAME}
       - PREFECT_API_DATABASE_MIGRATE_ON_START=false
       - PREFECT_RESULTS_PERSIST_BY_DEFAULT=true
       - PREFECT_SERVER_ANALYTICS_ENABLED=false

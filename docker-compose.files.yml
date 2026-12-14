@@ -24,7 +24,7 @@ services:
     # the owner of the data stores it registers, archives and deletes files in
     user: "${HELIOPUDDLE_RUN_AS}"
     environment:
-      - HELIOPUDDLE_DATABASE_URL=postgresql+psycopg://${HELIOPUDDLE_DATABASE_USER}:${HELIOPUDDLE_DATABASE_PASSWORD}@db:5432/${HELIOPUDDLE_DATABASE_NAME}
+      - HELIOPUDDLE_DATABASE_URL=postgresql+psycopg://${HELIOPUDDLE_DATABASE_USER}:${HELIOPUDDLE_DATABASE_PASSWORD_URLENCODED}@db:5432/${HELIOPUDDLE_DATABASE_NAME}
       - PREFECT_API_URL=http://prefect:${PREFECT_PORT}/api
       # links to flow runs open in the platform shell (in a new tab), also those in flow run logs
       - HELIOPUDDLE_PREFECT_UI_URL=https://${PLATFORM_HOST_NAME}/app${PREFECT_PATH}
