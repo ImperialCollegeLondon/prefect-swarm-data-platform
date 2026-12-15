@@ -1,15 +1,15 @@
 # prefect-swarm-data-platform
 
-A scaleable self-hosted data science and pipeline platform combining great open source tools in a single UI:
+A scalable self-hosted data science and pipeline platform combining open source tools in a single UI:
 
 * Data pipelines using [Prefect](https://www.prefect.io/) running inside Docker containers.
-* Multi node Orchestration and resiliance using [Docker Swarm mode](https://docs.docker.com/engine/swarm/) (because installing docker is easy and kubenetes is overkill unless you have hundres of VMs),
+* Multi node Orchestration and resilience using [Docker Swarm mode](https://docs.docker.com/engine/swarm/) (because installing docker is easy and kubernetes is overkill unless you have hundreds of VMs),
 * PostgreSQL & PgAdmin as the best database and management tools
 * [Keycloak](https://github.com/keycloak/keycloak) single sign-on for authentication, user management, RBAC and integration with your Id provider
 * ([heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle)) our optional file catalogue to make working with time series and versioned CSV/Parquet/CDF files easy
 * Traefik as a reverse proxy and load balancer, and oauth2-proxy integration for authentication
 * A web shell that puts all tools in one interface/sign-in
-* Automated [backups](https://github.com/prodrigestivill/docker-postgres-backup-local), scripted deployments over SSH to remote servers, multi tennant support, customisable, easy to brand/theme etc.
+* Automated [backups](https://github.com/prodrigestivill/docker-postgres-backup-local), scripted deployments over SSH to remote servers, multi tenant support, customisable, easy to brand/theme etc.
 
 Comes with everything you need to get started on a single machine or a multi-node Swarm cluster. Recommend 3+ nodes for production + shared storage.
 
@@ -36,7 +36,7 @@ sudo /tmp/platform-bundle/work.sh dev     # then open https://platform.docker.lo
 Contributions need consideration, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues as
 described in [SECURITY.md](SECURITY.md). 
 
-This projects packages and installs the following open source dependencies which are subject to their respective licenses: Docker, Python, Prefect, PostgreSQL, PgAdmin, Traefik, Redis, Heliopuddle, prodrigestivill/postgres-backup-local, shizunge/gantry, crazymax/swarm-cronjob
+This project packages and installs the following open source dependencies which are subject to their respective licenses: Docker, Python, Prefect, PostgreSQL, PgAdmin, Traefik, Redis, Heliopuddle, prodrigestivill/postgres-backup-local, shizunge/gantry, crazymax/swarm-cronjob
 
 Code in this repository is MIT licensed and copyright Imperial College London, see [LICENSE](LICENSE).
 
