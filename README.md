@@ -36,7 +36,7 @@ sudo /tmp/platform-bundle/work.sh dev     # then open https://platform.docker.lo
 Contributions need consideration, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues as
 described in [SECURITY.md](SECURITY.md). 
 
-This project packages and installs the following open source dependencies which are subject to their respective licenses: Docker, Python, Prefect, PostgreSQL, PgAdmin, Traefik, Redis, Heliopuddle, prodrigestivill/postgres-backup-local, shizunge/gantry, crazymax/swarm-cronjob
+This project packages and installs the following open source dependencies which are subject to their respective licenses: Docker, Python, Prefect, PostgreSQL, PgAdmin, Traefik, Redis, Heliopuddle, prodrigestivill/postgres-backup-local, shizunge/gantry, crazymax/swarm-cronjob, Keycloak, oauth2-proxy, nicholas-fedor/watchtower, alpinelinux/docker-cli
 
 Code in this repository is MIT licensed and copyright Imperial College London, see [LICENSE](LICENSE).
 
