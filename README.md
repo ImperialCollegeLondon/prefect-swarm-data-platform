@@ -38,7 +38,7 @@ described in [SECURITY.md](SECURITY.md).
 
 This projects packages and installs the following open source dependencies which are subject to their respective licenses: Docker, Python, Prefect, PostgreSQL, PgAdmin, Traefik, Redis, Heliopuddle, prodrigestivill/postgres-backup-local, shizunge/gantry, crazymax/swarm-cronjob
 
-Code in this repository is MIT licensed and copyright Imperial College London, see [LICENSE](LICENSE).
+Code in this repository is released under the [BSD 3-Clause licence](LICENSE). Copyright © 2026, Imperial College, London. All rights reserved.
 
 ## Development
 
