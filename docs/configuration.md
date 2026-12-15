@@ -157,7 +157,7 @@ App deploy containers never get these.
 | --- | --- | --- |
 | `FILES_ENABLED` | `false` | `true` deploys Files (`docker-compose.files.yml`) at `FILES_PATH` |
 | `HELIOPUDDLE_IMAGE` | `docker.io/heliopuddle/heliopuddle` | The heliopuddle image |
-| `HELIOPUDDLE_IMAGE_TAG` | `0.2.0` | Its tag |
+| `HELIOPUDDLE_IMAGE_TAG` | `0.3.0` | Its tag |
 | `FILES_REALM_ROLES` | `hp-reader,hp-writer,hp-deleter,hp-operator,hp-client-storage-read-write,hp-admin` | Realm roles heliopuddle authorises by, created when Files is enabled. Each can be scoped to a project as `<role>:<project>`. |
 | `FILES_REQUIRED_ROLE` | `hp-*` | Role(s) that unlock Files on the home page. A trailing `*` matches by prefix. |
 | `HELIOPUDDLE_DATABASE_USER` | `heliopuddle` | Its database user |
