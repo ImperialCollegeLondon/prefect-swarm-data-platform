@@ -6,14 +6,14 @@ A scalable self-hosted data science and pipeline platform combining open source 
 * Multi node Orchestration and resilience using [Docker Swarm mode](https://docs.docker.com/engine/swarm/) (because installing docker is easy and kubernetes is overkill unless you have hundreds of VMs),
 * PostgreSQL & PgAdmin as the best database and management tools
 * [Keycloak](https://github.com/keycloak/keycloak) single sign-on for authentication, user management, RBAC and integration with your Id provider
-* ([heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle)) our optional file catalogue to make working with time series and versioned CSV/Parquet/CDF files easy
+* [heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) our optional file catalogue to make working with time series and versioned CSV/Parquet/CDF files easy
 * Traefik as a reverse proxy and load balancer, and oauth2-proxy integration for authentication
 * A web shell that puts all tools in one interface/sign-in
 * Automated [backups](https://github.com/prodrigestivill/docker-postgres-backup-local), scripted deployments over SSH to remote servers, multi tenant support, customisable, easy to brand/theme etc.
 
 Comes with everything you need to get started on a single machine or a multi-node Swarm cluster. Recommend 3+ nodes for production + shared storage.
 
-Running in production at the Space Magnetometer laboratory, Imperial College London and used for data in the NASA IMAP and ESA Solar Orbiter missions.
+Running in production at the Space Magnetometer laboratory, Imperial College London since 2024 and used for MAG instrument data in the NASA IMAP and ESA Solar Orbiter missions.
 
 **Documentation:** the [`docs/`](docs/index.md) folder (build it with
 `uv run --group docs mkdocs serve`).
