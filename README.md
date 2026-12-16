@@ -15,8 +15,8 @@ Comes with everything you need to get started on a single machine or a multi-nod
 
 Running in production at the Space Magnetometer laboratory, Imperial College London and used for data in the NASA IMAP and ESA Solar Orbiter missions.
 
-**Documentation:** the [`docs/`](docs/index.md) folder (build it with
-`uv run --group docs mkdocs serve`).
+**Documentation:** https://imperialcollegelondon.github.io/prefect-swarm-data-platform/ (source in the
+[`docs/`](docs/index.md) folder; preview it locally with `uv run --group docs mkdocs serve`).
 
 - [Overview and components](docs/index.md)
 - [Quick start](docs/quick-start.md): run it on one machine
