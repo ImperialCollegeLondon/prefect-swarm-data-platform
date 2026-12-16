@@ -1,10 +1,10 @@
-# prefect-swarm-data-platform
+# Prefect Swarm Data Platform
 
 A scalable self-hosted data science and pipeline platform combining open source tools in a single UI:
 
 * Data pipelines using [Prefect](https://www.prefect.io/) running inside Docker containers.
-* Multi node Orchestration and resilience using [Docker Swarm mode](https://docs.docker.com/engine/swarm/) (because installing docker is easy and kubernetes is overkill unless you have hundreds of VMs),
-* PostgreSQL & PgAdmin as the best database and management tools
+* Multi node orchestration and resilience using [Docker Swarm mode](https://docs.docker.com/engine/swarm/) (because installing docker is easy and Kubernetes is overkill for a handful of VMs),
+* PostgreSQL & PgAdmin as database and management tools
 * [Keycloak](https://github.com/keycloak/keycloak) single sign-on for authentication, user management, RBAC and integration with your Id provider
 * [heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) our optional file catalogue to make working with time series and versioned CSV/Parquet/CDF files easy
 * Traefik as a reverse proxy and load balancer, and oauth2-proxy integration for authentication
@@ -40,8 +40,7 @@ described in [SECURITY.md](SECURITY.md).
 
 This project does not bundle any third party source code. It deploys the following open source software as separate
 Docker containers (or, for Docker itself, as the host runtime). Each remains subject to its own licence, which is
-distinct from the licence of this repository. Licences were checked against each project's repository (December 2026);
-check the licence of the exact image tag you deploy.
+distinct from the licence of this repository. Licences were last checked December 2026.
 
 | Component | Used for | Source | Licence |
 |---|---|---|---|
@@ -61,13 +60,6 @@ check the licence of the exact image tag you deploy.
 | [Docker CLI](https://docs.docker.com/reference/cli/docker/) | Docker commands inside helper containers (Alpine `docker-cli` package) | [docker/cli](https://github.com/docker/cli) | Apache-2.0 |
 | [Python](https://www.python.org/) | Runtime of the Prefect images and the small API-key auth services | [python/cpython](https://github.com/python/cpython) | PSF-2.0 |
 
-Notes:
-
-- **Gantry:** GPL-3.0 applies to Gantry itself. It runs as an independent container that talks to the Docker API, and
-  none of its code is combined with or distributed in this repository, so it does not affect this repository's BSD licence.
-
-Code in this repository is released under the [BSD 3-Clause licence](LICENSE). Copyright © 2026 - 2027, Imperial College, London. All rights reserved.
-
 ## Development
 
 You need a machine with docker installed and running (Linux/macOS/Windows+WSL). Deploy locally and test your changes before pushing them.
@@ -79,9 +71,17 @@ uv run --group dev ruff check .
 shellcheck -x -S warning start.sh stop.sh keycloak.sh lib/*.sh deploy/deploy.sh deploy/scripts/*.sh
 uv run --group test pytest tests/docs
 uv run --group docs mkdocs build --strict
-./run_tests.sh        # the deploy tests, for any change to the scripts, compose files or config
+```
+- **Run the tests:**
+
+The deploy tests run a real deploy into a container that has docker-in-docker and verifies the platform installs and is configured correctly. They can take ~20min to run and also run in GitHub Actions but help catch real deployment issues.
+
+```
+./run_tests.sh
 ```
 
-The deploy tests run a real deploy in docker-in-docker and catch what static checks miss.
 See [docs/testing.md](docs/testing.md).
 
+## Licence
+
+Code in this repository is released under the [BSD 3-Clause licence](LICENSE). Copyright © 2026 - 2027, Imperial College, London. All rights reserved.
