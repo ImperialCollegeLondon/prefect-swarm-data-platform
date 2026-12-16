@@ -36,7 +36,36 @@ sudo /tmp/platform-bundle/work.sh dev     # then open https://platform.docker.lo
 Contributions need consideration, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues as
 described in [SECURITY.md](SECURITY.md). 
 
-This projects packages and installs the following open source dependencies which are subject to their respective licenses: Docker, Python, Prefect, PostgreSQL, PgAdmin, Traefik, Redis, Heliopuddle, prodrigestivill/postgres-backup-local, shizunge/gantry, crazymax/swarm-cronjob
+## Third party software
+
+This project does not bundle any third party source code. It deploys the following open source software as separate
+Docker containers (or, for Docker itself, as the host runtime). Each remains subject to its own licence, which is
+distinct from the licence of this repository. Licences were checked against each project's repository (December 2026);
+check the licence of the exact image tag you deploy.
+
+| Component | Used for | Source | Licence |
+|---|---|---|---|
+| [Prefect](https://www.prefect.io/) | Workflow orchestration (server, workers, flow runs) | [PrefectHQ/prefect](https://github.com/PrefectHQ/prefect) | Apache-2.0 |
+| [Docker Engine / Swarm mode](https://docs.docker.com/engine/swarm/) | Container runtime and multi-node orchestration | [moby/moby](https://github.com/moby/moby) | Apache-2.0 |
+| [PostgreSQL](https://www.postgresql.org/) | Database | [postgres/postgres](https://github.com/postgres/postgres) | PostgreSQL Licence |
+| [pgAdmin 4](https://www.pgadmin.org/) | Database management UI | [pgadmin-org/pgadmin4](https://github.com/pgadmin-org/pgadmin4) | PostgreSQL Licence |
+| [Keycloak](https://www.keycloak.org/) | Single sign-on, users and roles | [keycloak/keycloak](https://github.com/keycloak/keycloak) | Apache-2.0 |
+| [Traefik](https://traefik.io/traefik/) | Reverse proxy and load balancer | [traefik/traefik](https://github.com/traefik/traefik) | MIT |
+| [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/) | Authentication in front of web apps | [oauth2-proxy/oauth2-proxy](https://github.com/oauth2-proxy/oauth2-proxy) | MIT |
+| [Redis](https://redis.io/) | Prefect messaging and oauth2-proxy sessions (`redis:7` image) | [redis/redis](https://github.com/redis/redis) | BSD-3-Clause up to 7.2; RSALv2 or SSPLv1 for 7.4 onwards (8.0 adds AGPLv3). See the note below |
+| [heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) | Optional file catalogue | [ImperialCollegeLondon/heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) | Apache-2.0 |
+| [postgres-backup-local](https://github.com/prodrigestivill/docker-postgres-backup-local) | Scheduled database backups | [prodrigestivill/docker-postgres-backup-local](https://github.com/prodrigestivill/docker-postgres-backup-local) | MIT |
+| [Gantry](https://github.com/shizunge/gantry) | Automatic service updates | [shizunge/gantry](https://github.com/shizunge/gantry) | GPL-3.0 |
+| [swarm-cronjob](https://crazymax.dev/swarm-cronjob/) | Cron schedules for swarm services | [crazy-max/swarm-cronjob](https://github.com/crazy-max/swarm-cronjob) | MIT |
+| [Python](https://www.python.org/) | Runtime of the Prefect images and the small API-key auth services | [python/cpython](https://github.com/python/cpython) | PSF-2.0 |
+
+Notes:
+
+- **Redis:** the `redis:7` tag currently resolves to a 7.4+ release, which is source-available (RSALv2/SSPLv1) rather
+  than OSI open source. This is fine for running it as an internal service, but pin `redis:7.2` or switch to a
+  BSD-licensed fork such as [Valkey](https://github.com/valkey-io/valkey) if that matters to you.
+- **Gantry:** GPL-3.0 applies to Gantry itself. It runs as an independent container that talks to the Docker API, and
+  none of its code is combined with or distributed in this repository, so it does not affect this repository's BSD licence.
 
 Code in this repository is released under the [BSD 3-Clause licence](LICENSE). Copyright © 2026 - 2027, Imperial College, London. All rights reserved.
 
