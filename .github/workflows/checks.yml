@@ -1,7 +1,7 @@
 name: Checks
 
 # Fast checks on every change: lint (ruff, shellcheck), the docs completeness tests and a
-# strict docs build. The docs are only built here, not published.
+# strict docs build. The docs are only built here; docs-pages.yml publishes them to GitHub Pages on merge to main.
 on:
   workflow_dispatch:
   push:
