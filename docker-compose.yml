@@ -759,4 +759,4 @@ services:
       resources:
         limits:
           cpus: '${CRONJOB_LIMIT_CPUS}'
-          memory: 256M
+          memory: 64M
