@@ -73,3 +73,8 @@ pulls this repository in as a git submodule and adds its own settings, branding,
 - [Configuration reference](configuration.md): every setting.
 - [Authentication and security](security.md): roles, API keys, and what to be aware of.
 - [Testing](testing.md): the docker-in-docker deploy tests.
+
+## Licence
+
+Released under the [BSD 3-Clause licence](https://github.com/ImperialCollegeLondon/prefect-swarm-data-platform/blob/main/LICENSE).
+Copyright © 2026 - 2027, Imperial College, London. All rights reserved.
