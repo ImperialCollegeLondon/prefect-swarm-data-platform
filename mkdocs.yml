@@ -1,6 +1,7 @@
 site_name: prefect-swarm-data-platform
 site_description: A self-hosted data science platform - Prefect on Docker Swarm with Postgres, Keycloak single sign-on and a web shell
 repo_url: https://github.com/ImperialCollegeLondon/prefect-swarm-data-platform
+site_url: https://imperialcollegelondon.github.io/prefect-swarm-data-platform/
 edit_uri: edit/main/docs/
 strict: true
 docs_dir: docs
