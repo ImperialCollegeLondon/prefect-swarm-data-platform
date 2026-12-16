@@ -1,19 +1,19 @@
-# prefect-swarm-data-platform
+# Prefect Swarm Data Platform
 
 A scalable self-hosted data science and pipeline platform combining open source tools in a single UI:
 
 * Data pipelines using [Prefect](https://www.prefect.io/) running inside Docker containers.
-* Multi node Orchestration and resilience using [Docker Swarm mode](https://docs.docker.com/engine/swarm/) (because installing docker is easy and kubernetes is overkill unless you have hundreds of VMs),
-* PostgreSQL & PgAdmin as the best database and management tools
+* Multi node orchestration and resilience using [Docker Swarm mode](https://docs.docker.com/engine/swarm/) (because installing docker is easy and Kubernetes is overkill for a handful of VMs),
+* PostgreSQL & PgAdmin as database and management tools
 * [Keycloak](https://github.com/keycloak/keycloak) single sign-on for authentication, user management, RBAC and integration with your Id provider
-* ([heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle)) our optional file catalogue to make working with time series and versioned CSV/Parquet/CDF files easy
+* [heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) our optional file catalogue to make working with time series and versioned CSV/Parquet/CDF files easy
 * Traefik as a reverse proxy and load balancer, and oauth2-proxy integration for authentication
 * A web shell that puts all tools in one interface/sign-in
 * Automated [backups](https://github.com/prodrigestivill/docker-postgres-backup-local), scripted deployments over SSH to remote servers, multi tenant support, customisable, easy to brand/theme etc.
 
 Comes with everything you need to get started on a single machine or a multi-node Swarm cluster. Recommend 3+ nodes for production + shared storage.
 
-Running in production at the Space Magnetometer laboratory, Imperial College London and used for data in the NASA IMAP and ESA Solar Orbiter missions.
+Running in production at the Space Magnetometer laboratory, Imperial College London since 2024 and used for MAG instrument data in the NASA IMAP and ESA Solar Orbiter missions.
 
 **Documentation:** the [`docs/`](docs/index.md) folder (build it with
 `uv run --group docs mkdocs serve`).
@@ -36,9 +36,29 @@ sudo /tmp/platform-bundle/work.sh dev     # then open https://platform.docker.lo
 Contributions need consideration, see [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues as
 described in [SECURITY.md](SECURITY.md). 
 
-This project packages and installs the following open source dependencies which are subject to their respective licenses: Docker, Python, Prefect, PostgreSQL, PgAdmin, Traefik, Redis, Heliopuddle, prodrigestivill/postgres-backup-local, shizunge/gantry, crazymax/swarm-cronjob, Keycloak, oauth2-proxy, nicholas-fedor/watchtower, alpinelinux/docker-cli
+## Third party software
 
-Code in this repository is MIT licensed and copyright Imperial College London, see [LICENSE](LICENSE).
+This project does not bundle any third party source code. It deploys the following open source software as separate
+Docker containers (or, for Docker itself, as the host runtime). Each remains subject to its own licence, which is
+distinct from the licence of this repository. Licences were last checked December 2026.
+
+| Component | Used for | Source | Licence |
+|---|---|---|---|
+| [Prefect](https://www.prefect.io/) | Workflow orchestration (server, workers, flow runs) | [PrefectHQ/prefect](https://github.com/PrefectHQ/prefect) | Apache-2.0 |
+| [Docker Engine / Swarm mode](https://docs.docker.com/engine/swarm/) | Container runtime and multi-node orchestration | [moby/moby](https://github.com/moby/moby) | Apache-2.0 |
+| [PostgreSQL](https://www.postgresql.org/) | Database | [postgres/postgres](https://github.com/postgres/postgres) | PostgreSQL Licence |
+| [pgAdmin 4](https://www.pgadmin.org/) | Database management UI | [pgadmin-org/pgadmin4](https://github.com/pgadmin-org/pgadmin4) | PostgreSQL Licence |
+| [Keycloak](https://www.keycloak.org/) | Single sign-on, users and roles | [keycloak/keycloak](https://github.com/keycloak/keycloak) | Apache-2.0 |
+| [Traefik](https://traefik.io/traefik/) | Reverse proxy and load balancer | [traefik/traefik](https://github.com/traefik/traefik) | MIT |
+| [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/) | Authentication in front of web apps | [oauth2-proxy/oauth2-proxy](https://github.com/oauth2-proxy/oauth2-proxy) | MIT |
+| [Valkey](https://valkey.io/) | Prefect messaging and oauth2-proxy sessions (`valkey/valkey` image, Redis compatible) | [valkey-io/valkey](https://github.com/valkey-io/valkey) | BSD-3-Clause |
+| [heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) | Optional file catalogue | [ImperialCollegeLondon/heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) | Apache-2.0 |
+| [postgres-backup-local](https://github.com/prodrigestivill/docker-postgres-backup-local) | Scheduled database backups | [prodrigestivill/docker-postgres-backup-local](https://github.com/prodrigestivill/docker-postgres-backup-local) | MIT |
+| [Gantry](https://github.com/shizunge/gantry) | Automatic service updates | [shizunge/gantry](https://github.com/shizunge/gantry) | GPL-3.0 |
+| [swarm-cronjob](https://crazymax.dev/swarm-cronjob/) | Cron schedules for swarm services | [crazy-max/swarm-cronjob](https://github.com/crazy-max/swarm-cronjob) | MIT |
+| [Watchtower](https://nicholas-fedor.github.io/watchtower/) | Automatic updates of labelled containers | [nicholas-fedor/watchtower](https://github.com/nicholas-fedor/watchtower) | Apache-2.0 |
+| [Docker CLI](https://docs.docker.com/reference/cli/docker/) | Docker commands inside helper containers (Alpine `docker-cli` package) | [docker/cli](https://github.com/docker/cli) | Apache-2.0 |
+| [Python](https://www.python.org/) | Runtime of the Prefect images and the small API-key auth services | [python/cpython](https://github.com/python/cpython) | PSF-2.0 |
 
 ## Development
 
@@ -51,9 +71,17 @@ uv run --group dev ruff check .
 shellcheck -x -S warning start.sh stop.sh keycloak.sh lib/*.sh deploy/deploy.sh deploy/scripts/*.sh
 uv run --group test pytest tests/docs
 uv run --group docs mkdocs build --strict
-./run_tests.sh        # the deploy tests, for any change to the scripts, compose files or config
+```
+- **Run the tests:**
+
+The deploy tests run a real deploy into a container that has docker-in-docker and verifies the platform installs and is configured correctly. They can take ~20min to run and also run in GitHub Actions but help catch real deployment issues.
+
+```
+./run_tests.sh
 ```
 
-The deploy tests run a real deploy in docker-in-docker and catch what static checks miss.
 See [docs/testing.md](docs/testing.md).
 
+## Licence
+
+Code in this repository is released under the [BSD 3-Clause licence](LICENSE). Copyright © 2026 - 2027, Imperial College, London. All rights reserved.

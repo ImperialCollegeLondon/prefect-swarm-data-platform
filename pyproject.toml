@@ -6,7 +6,7 @@ name = "prefect-swarm-data-platform"
 version = "0.1.0"
 description = "A self-hosted data science platform: Prefect on Docker Swarm with Postgres, Keycloak single sign-on and a web shell"
 readme = "README.md"
-license = "MIT"
+license = "BSD-3-Clause"
 requires-python = ">=3.12"
 dependencies = []
 

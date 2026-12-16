@@ -434,7 +434,7 @@ services:
           memory: 128M
 
   redis:
-    image: redis:7
+    image: valkey/valkey:8.1-alpine
     ulimits:
       nofile:
         soft: 32768
