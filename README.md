@@ -52,7 +52,7 @@ check the licence of the exact image tag you deploy.
 | [Keycloak](https://www.keycloak.org/) | Single sign-on, users and roles | [keycloak/keycloak](https://github.com/keycloak/keycloak) | Apache-2.0 |
 | [Traefik](https://traefik.io/traefik/) | Reverse proxy and load balancer | [traefik/traefik](https://github.com/traefik/traefik) | MIT |
 | [oauth2-proxy](https://oauth2-proxy.github.io/oauth2-proxy/) | Authentication in front of web apps | [oauth2-proxy/oauth2-proxy](https://github.com/oauth2-proxy/oauth2-proxy) | MIT |
-| [Redis](https://redis.io/) | Prefect messaging and oauth2-proxy sessions (`redis:7` image) | [redis/redis](https://github.com/redis/redis) | BSD-3-Clause up to 7.2; RSALv2 or SSPLv1 for 7.4 onwards (8.0 adds AGPLv3). See the note below |
+| [Valkey](https://valkey.io/) | Prefect messaging and oauth2-proxy sessions (`valkey/valkey` image, Redis compatible) | [valkey-io/valkey](https://github.com/valkey-io/valkey) | BSD-3-Clause |
 | [heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) | Optional file catalogue | [ImperialCollegeLondon/heliopuddle](https://github.com/ImperialCollegeLondon/heliopuddle) | Apache-2.0 |
 | [postgres-backup-local](https://github.com/prodrigestivill/docker-postgres-backup-local) | Scheduled database backups | [prodrigestivill/docker-postgres-backup-local](https://github.com/prodrigestivill/docker-postgres-backup-local) | MIT |
 | [Gantry](https://github.com/shizunge/gantry) | Automatic service updates | [shizunge/gantry](https://github.com/shizunge/gantry) | GPL-3.0 |
@@ -61,9 +61,6 @@ check the licence of the exact image tag you deploy.
 
 Notes:
 
-- **Redis:** the `redis:7` tag currently resolves to a 7.4+ release, which is source-available (RSALv2/SSPLv1) rather
-  than OSI open source. This is fine for running it as an internal service, but pin `redis:7.2` or switch to a
-  BSD-licensed fork such as [Valkey](https://github.com/valkey-io/valkey) if that matters to you.
 - **Gantry:** GPL-3.0 applies to Gantry itself. It runs as an independent container that talks to the Docker API, and
   none of its code is combined with or distributed in this repository, so it does not affect this repository's BSD licence.
 
