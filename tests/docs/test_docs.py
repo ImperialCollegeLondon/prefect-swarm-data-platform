@@ -46,3 +46,14 @@ def test_docs_pages_are_all_in_the_nav():
     nav = (ROOT / "mkdocs.yml").read_text()
     missing = [p.name for p in DOCS.glob("*.md") if p.name not in nav]
     assert not missing, missing
+
+
+def test_deploy_tests_never_put_a_password_on_a_command_line():
+    """`-e PGPASSWORD=...` puts the secret in every process listing: use run_container(env=...)."""
+    pattern = re.compile(r"""["']-e["']\s*,\s*f?["'][A-Za-z_]*(PASSWORD|SECRET|TOKEN|KEY|AUTH)[A-Za-z_]*=""")
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in (ROOT / "tests" / "deploy").rglob("*.py")
+        if pattern.search(path.read_text())
+    ]
+    assert not offenders, f"secret passed as -e NAME=value (use run_container env=): {offenders}"

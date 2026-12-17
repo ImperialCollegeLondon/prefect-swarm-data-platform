@@ -136,16 +136,33 @@ class DindTarget:
             ))
         return proc
 
-    def run_container(self, *run_args, check=False, timeout=120):
-        """`docker run --rm RUN_ARGS` inside the target, to completion, returning its output."""
+    def run_container(self, *run_args, env=None, check=False, timeout=120):
+        """`docker run --rm RUN_ARGS` inside the target, to completion, returning its output.
+
+        ENV ({name: value}) is for secrets such as a database password: never put one in RUN_ARGS
+        (`-e PGPASSWORD=...`), because every argument ends up in process listings. The values go
+        to the target on stdin, into a 0600 env file that `--env-file` reads and that is removed
+        afterwards.
+        """
         # named, so a timeout can remove the container too (killing its client does not stop it)
         name = f"harness-run-{uuid.uuid4().hex[:12]}"
+        env_file = None
         try:
+            if env:
+                env_file = f"/tmp/{name}.env"
+                for value in env.values():
+                    register_secret(value)
+                self.exec("sh", "-c", f"umask 077; cat > {env_file}", stdin_bytes=
+                          "".join(f"{key}={value}\n" for key, value in env.items()).encode())
+                run_args = ("--env-file", env_file, *run_args)
             proc = self.exec("bash", "-c", shlex.join(["docker", "run", "--rm", "--name", name, *run_args]),
                              check=False, timeout=timeout)
         except subprocess.TimeoutExpired:
             self.exec("bash", "-c", f"docker rm -f {name} >/dev/null 2>&1 || true", check=False)
             raise
+        finally:
+            if env_file:
+                self.exec("rm", "-f", env_file, check=False)
         if check and proc.returncode != 0:
             raise DindError(redact(
                 f"`docker run {' '.join(run_args)}` failed (rc={proc.returncode})\n"
