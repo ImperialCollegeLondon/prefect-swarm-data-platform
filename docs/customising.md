@@ -291,7 +291,7 @@ like the others. To use it for your data stores:
 
 ## Upgrading
 
-1. Read the [changelog](https://github.com/ImperialCollegeLondon/prefect-swarm-data-platform/blob/main/CHANGELOG.md).
+1. Read the [Release notes]([https://github.com/ImperialCollegeLondon/prefect-swarm-data-platform/blob/main/CHANGELOG.md](https://github.com/ImperialCollegeLondon/prefect-swarm-data-platform/releases)).
 2. Check out the new tag in the submodule and commit it.
 3. Run your tests (the platform's suite against your overlay, plus your own; see
    [testing](testing.md)), then deploy to a test environment first.

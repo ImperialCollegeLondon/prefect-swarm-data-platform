@@ -5,9 +5,8 @@ example flows. This takes about 15 minutes, mostly spent pulling images.
 
 You need:
 
-- A recent Docker Engine with the Compose plugin (`docker compose version`; the tests use
-  Docker 29), with your user able to run `docker`.
-- `bash`, `rsync`, `sudo` and `python3`.
+- A recent [Docker Engine]([url](https://docs.docker.com/get-docker/engine/)) (we use 29+) with the Compose plug-in (we use 5.7+) and the built-in [docker swarm mode]([url](https://docs.docker.com/engine/swarm/)) functionality (not to be confused with the older, now retired, docker swarm)
+- your user able to run `docker`. `bash`, `rsync`, `sudo` and `python3`.
 - About 4 CPUs and 8 GB of memory free.
 - A clone of this repository.
 
@@ -18,10 +17,11 @@ docker swarm init          # once; prints a join token for other nodes, which yo
 docker node ls             # one node, Leader
 ```
 
-## 2. Settings for one machine
+## 2. Settings for `dev` - the default local developer environment setting
 
 Every environment has a folder of settings, `deploy/envs/<environment>`. Create `dev`, with
-settings for a single node and the database of the example app:
+settings for a single node and the database of the example app named `HELLO`. `deploy/envs/dev` 
+is git-ignored because your local dev environment's settings holds secrets.
 
 ```bash
 mkdir -p deploy/envs/dev/apps
@@ -45,11 +45,10 @@ HELLO_DATABASE_PASSWORD=hello-dev-password
 EOF
 ```
 
-If `docker node ls` shows a node name other than this machine's host name (Docker Desktop's
-node is `docker-desktop`), also add `SWARM_NODES=<that name>` to `platform.env`.
-
-`deploy/envs/dev` is git-ignored. Keep it that way, because a real environment's folder holds
-secrets.
+**Specify SWARM_NODES variable** in `platform.env`:
+- `SWARM_NODES=docker-desktop` on windows+WSL+docker desktop
+- `SWARM_NODES=localhost` on Linux (usually!)
+- Or something else - check `docker node ls` shows the node name.
 
 ## 3. Install and start the platform
 
