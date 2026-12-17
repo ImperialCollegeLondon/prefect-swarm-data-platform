@@ -287,18 +287,19 @@ def test_prefect_client_library_with_api_key_and_token(target, sso):
             "-e", "PREFECT_API_SSL_CERT_FILE=/ca.crt"]
 
     pool = cfg["raw"]["PREFECT_DEFAULT_WORK_POOL"]
-    proc = t.run_container(*base, "-e", f"PREFECT_API_AUTH_STRING={API_CLIENT}:{sso['secret']}",
-                  cfg["prefect_image"], "prefect", "work-pool", "inspect", pool, check=False, timeout=300)
+    proc = t.run_container(*base, cfg["prefect_image"], "prefect", "work-pool", "inspect", pool,
+                  env={"PREFECT_API_AUTH_STRING": f"{API_CLIENT}:{sso['secret']}"},
+                  check=False, timeout=300)
     assert proc.returncode == 0 and pool in proc.stdout, proc.stdout + proc.stderr
 
     tok = probe(target, sso, [{"kind": "token", "url": hosts.token_url, "client_id": API_CLIENT,
                                "client_secret": sso["secret"]}])[0]["access_token"]
-    proc = t.run_container(*base, "-e", f"PREFECT_API_KEY={tok}",
-                  cfg["prefect_image"], "prefect", "work-pool", "inspect", pool, check=False, timeout=300)
+    proc = t.run_container(*base, cfg["prefect_image"], "prefect", "work-pool", "inspect", pool,
+                  env={"PREFECT_API_KEY": tok}, check=False, timeout=300)
     assert proc.returncode == 0 and pool in proc.stdout, proc.stdout + proc.stderr
 
-    proc = t.run_container(*base, "-e", f"PREFECT_API_AUTH_STRING={API_CLIENT}:wrong",
-                  cfg["prefect_image"], "prefect", "work-pool", "inspect", pool, check=False, timeout=300)
+    proc = t.run_container(*base, cfg["prefect_image"], "prefect", "work-pool", "inspect", pool,
+                  env={"PREFECT_API_AUTH_STRING": f"{API_CLIENT}:wrong"}, check=False, timeout=300)
     assert proc.returncode != 0, proc.stdout
 
 
@@ -321,13 +322,12 @@ def test_keycloak_stores_its_data_in_postgres(target, sso):
     t, cfg = target.target, target.config
     raw = cfg["raw"]
     proc = t.run_container(
-        "--network", cfg["network"],
-        "-e", f"PGPASSWORD={raw['KEYCLOAK_DATABASE_PASSWORD']}", cfg["postgres_image"],
+        "--network", cfg["network"], cfg["postgres_image"],
         "psql", "--host=db", f"--username={raw['KEYCLOAK_DATABASE_USER']}",
         f"--dbname={raw['KEYCLOAK_DATABASE_NAME']}", "-tAc",
         f"SELECT count(*) FROM user_entity u JOIN realm r ON u.realm_id = r.id "
         f"WHERE r.name = '{raw['KEYCLOAK_REALM']}' AND u.username IN ('test', '{NOROLE_USER}')",
-        timeout=120,
+        env={"PGPASSWORD": raw["KEYCLOAK_DATABASE_PASSWORD"]}, timeout=120,
     )
     assert proc.stdout.strip() == "2", proc.stdout + proc.stderr
 

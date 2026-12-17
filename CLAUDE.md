@@ -40,7 +40,8 @@ Anything site-specific needs an extension point (a setting, a hook, `apps.d`, a 
 - In the deploy tests, run anything in the target through `DindTarget.exec` (shell commands and
   nested `docker exec`/`docker run` run detached and are polled: on some docker-in-docker hosts an
   attached `docker exec` returns early, rc 0, once the target's daemon starts a container or an
-  exec) and containers through `run_container`.
+  exec) and containers through `run_container`. Pass a secret to a container with
+  `run_container(..., env={...})` (a 0600 env file), never as `-e NAME=value` in its arguments.
 
 ## Checks
 

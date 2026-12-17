@@ -127,11 +127,10 @@ def assert_db_queryable(target, config, timeout=180, interval=5):
     while time.time() < deadline:
         proc = target.run_container(
             "--network", config["network"],
-            "-e", f"PGPASSWORD={config['postgres_password']}",
             config["postgres_image"],
             "psql", "--host=db", f"--username={config['postgres_user']}",
             "--dbname=postgres", "-t", "-c", "SELECT 1",
-            check=False, timeout=90,
+            env={"PGPASSWORD": config["postgres_password"]}, check=False, timeout=90,
         )
         if proc.returncode == 0 and "1" in (proc.stdout or ""):
             return

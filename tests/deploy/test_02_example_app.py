@@ -143,9 +143,8 @@ def test_example_flow_uses_its_database_through_the_block(target, app):
     assert state == "COMPLETED", f"flow run {run_id} ended {state}"
     # the row is in the app's own database, owned by the app's own user
     proc = t.run_container(
-        "--network", cfg["network"], "-e", f"PGPASSWORD={app['HELLO_DATABASE_PASSWORD']}",
-        cfg["postgres_image"], "psql", "--host=db", f"--username={app['HELLO_DATABASE_USER']}",
+        "--network", cfg["network"], cfg["postgres_image"], "psql", "--host=db", f"--username={app['HELLO_DATABASE_USER']}",
         f"--dbname={app['HELLO_DATABASE_NAME']}", "-tAc", "SELECT count(*) FROM greetings",
-        timeout=120,
+        env={"PGPASSWORD": app["HELLO_DATABASE_PASSWORD"]}, timeout=120,
     )
     assert proc.returncode == 0 and int(proc.stdout.strip()) >= 1, proc.stdout + proc.stderr
