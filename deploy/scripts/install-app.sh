@@ -250,6 +250,22 @@ function cleanup_old_images
     swarm_cleanup_old_images "${images[@]}"
 }
 
+# The last step: every image of the app is still on every node (the pull put them there, and the
+# cleanup of old versions must not have taken them away), so flow runs never have to pull
+function verify_images_on_all_nodes
+{
+    local -a images=()
+    local img
+    while IFS= read -r img; do
+        [[ "$(_image_tag "$img")" == *local-dev* ]] && continue
+        images+=("$img")
+    done < <(app_images)
+    if [ "${#images[@]}" -eq 0 ]; then
+        return
+    fi
+    swarm_verify_images "${images[@]}"
+}
+
 echo "=======  [install-app.sh] Install app $APP on $HOSTNAME ($ENV_NAME env, $STAGE as $USER)  ======="
 verify_args
 load_app_env
@@ -268,6 +284,7 @@ elif [ "$STAGE" == "stage2" ]; then
     pull_images
     run_deploy_container
     cleanup_old_images
+    verify_images_on_all_nodes
     run_hook "$WORK_DIR" "app-$APP-post-deploy"
 else
     echo "ERROR: unknown stage $STAGE"

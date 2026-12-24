@@ -160,3 +160,51 @@ def test_swarm_cleanup_old_images_keeps_every_named_tag(target):
         kept = t.exec("docker", "image", "inspect", f"alpine:{tag}", check=False)
         assert kept.returncode == 0, f"alpine:{tag} was removed although it was named to keep"
     _no_stray_services(t, f"{_prefix(target)}-swarm-cleanup")
+
+
+@pytest.mark.timeout(600)
+def test_swarm_pull_waits_for_the_configured_time(target):
+    """The pull waits 30 minutes by default (large images), or SWARM_PULL_TIMEOUT seconds."""
+    t = target.target
+    for env, expected in (("", "timeout 1800s"), ("SWARM_PULL_TIMEOUT=900 ", "timeout 900s")):
+        result = _run_utils_fn(target, f"{env}swarm_pull_images hello-world:latest")
+        assert result.returncode == 0, f"swarm_pull_images failed\n{result.stdout}\n{result.stderr}"
+        assert expected in result.stdout, f"expected '{expected}' in:\n{result.stdout}"
+    t.exec("docker", "rmi", "-f", "hello-world:latest", check=False)
+    _no_stray_services(t, f"{_prefix(target)}-swarm-pull")
+
+
+@pytest.mark.timeout(600)
+def test_swarm_verify_images_passes_when_every_image_is_present(target):
+    """swarm_verify_images reports each image on each node and leaves no service behind."""
+    t = target.target
+    for tag in ("3.19", "3.20"):
+        t.exec("docker", "pull", f"alpine:{tag}", timeout=300)
+
+    result = _run_utils_fn(target, "swarm_verify_images alpine:3.19 alpine:3.20")
+    assert result.returncode == 0, (
+        f"swarm_verify_images failed\n--- stdout ---\n{result.stdout}\n--- stderr ---\n{result.stderr}"
+    )
+    for tag in ("3.19", "3.20"):
+        assert "OK" in result.stdout and f"alpine:{tag}" in result.stdout
+    assert "MISSING" not in result.stdout
+    _no_stray_services(t, f"{_prefix(target)}-swarm-verify")
+
+    t.exec("docker", "rmi", "-f", "alpine:3.19", "alpine:3.20", check=False)
+
+
+@pytest.mark.timeout(600)
+def test_swarm_verify_images_fails_naming_the_missing_image(target):
+    """A missing image fails the verification, and the output names the node and the image."""
+    t = target.target
+    t.exec("docker", "pull", "alpine:3.20", timeout=300)
+    t.exec("docker", "rmi", "-f", "alpine:3.19", check=False)
+
+    result = _run_utils_fn(target, "swarm_verify_images alpine:3.20 alpine:3.19")
+    assert result.returncode != 0, f"swarm_verify_images passed with a missing image\n{result.stdout}"
+    assert "MISSING" in result.stdout and "alpine:3.19" in result.stdout, result.stdout
+    # the image that is there is still reported, so the output says exactly what is missing
+    assert "alpine:3.20" in result.stdout
+    _no_stray_services(t, f"{_prefix(target)}-swarm-verify")
+
+    t.exec("docker", "rmi", "-f", "alpine:3.20", check=False)

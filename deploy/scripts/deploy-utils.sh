@@ -62,6 +62,8 @@ function _wait_swarm_service_complete() {
 # The temporary service (and its secret) is always removed on exit (success or failure).
 # Skip 'local-dev' tags before calling. The password is read from stdin with --password-stdin,
 # so it is never on a command line.
+# Every node pulls in parallel, one image after another, and the wait is SWARM_PULL_TIMEOUT
+# seconds (default 1800: pipeline images with MATLAB are several GB). A timeout is an error.
 # Usage: swarm_pull_images [--registry REG --username USER --password-stdin] IMAGE:TAG [IMAGE2:TAG2 ...]
 function swarm_pull_images() {
     local registry="" username="${REGISTRY_USER:-deploy}" password=""
@@ -107,8 +109,13 @@ function swarm_pull_images() {
     docker service create "${create_args[@]}" docker:cli sh -c "$cmd"
 
     local rc=0
-    _wait_swarm_service_complete "$service_name" 600 || rc=$?
+    _wait_swarm_service_complete "$service_name" "${SWARM_PULL_TIMEOUT:-1800}" || rc=$?
 
+    if [ "$rc" -ne 0 ]; then
+        # what each node did (which image it was pulling, and why a task failed)
+        echo "Output of the pull on each node:"
+        docker service logs --timestamps "$service_name" 2>&1 || true
+    fi
     echo "Removing service '$service_name'"
     docker service rm "$service_name" || true
     if [ -n "$secret_name" ]; then
@@ -125,6 +132,48 @@ function swarm_pull_images() {
         return 1
     fi
     echo "swarm_pull_images completed: $*"
+}
+
+# Check that every IMAGE:TAG is in the local image store of every active swarm node, via a
+# temporary global service (the nodes' own docker daemons answer, so this is what a flow run
+# started on that node will find). Fails, naming the node and the image, if any is missing.
+# Run it after the pull, and again after the cleanup, which must not have removed anything needed.
+# Usage: swarm_verify_images IMAGE:TAG [IMAGE2:TAG2 ...]
+function swarm_verify_images() {
+    if [ $# -eq 0 ]; then
+        return 0
+    fi
+
+    local service_name
+    service_name="${SWARM_JOB_PREFIX:-platform}-swarm-verify-$(date +%s)-$$"
+    # one line per image and node; the service's hostname is the node's (swarm template)
+    local check='rc=0; for img in "$@"; do'
+    check="${check} if docker image inspect \"\$img\" >/dev/null 2>&1; then echo \"OK      \$(hostname) \$img\";"
+    check="${check} else echo \"MISSING \$(hostname) \$img\"; rc=1; fi; done; exit \$rc"
+
+    echo "Verifying the images are present on all swarm nodes via service '$service_name': $*"
+    docker service create \
+        --detach \
+        --name "$service_name" \
+        --mode global \
+        --hostname '{{.Node.Hostname}}' \
+        --mount "type=bind,source=/var/run/docker.sock,target=/var/run/docker.sock" \
+        --restart-condition none \
+        docker:cli sh -c "$check" sh "$@"
+
+    local rc=0
+    _wait_swarm_service_complete "$service_name" 300 || rc=$?
+
+    docker service logs --no-task-ids --raw "$service_name" 2>&1 | sort -u || true
+
+    echo "Removing service '$service_name'"
+    docker service rm "$service_name" || true
+
+    if [ "$rc" -ne 0 ]; then
+        echo "ERROR: not every image is present on every node (see the MISSING lines above): $*"
+        return 1
+    fi
+    echo "swarm_verify_images completed: all images present on all nodes: $*"
 }
 
 # Remove old image versions on every active swarm node via a temporary global service.
@@ -223,6 +272,9 @@ function docker_login_and_pull() {
     printf '%s\n' "$package_key" | swarm_pull_images \
         --registry "$registry" --username "$username" --password-stdin \
         "$primary_image" "${extra_images[@]}"
+
+    # a pull that "completed" is not proof the image is on every node
+    swarm_verify_images "$primary_image" "${extra_images[@]}"
 }
 
 # ==================== Container lifecycle ====================
