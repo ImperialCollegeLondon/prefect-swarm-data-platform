@@ -27,7 +27,8 @@ Every scope loads these, and every app's deploy container gets them. **Never put
 | `REGISTRY` | `ghcr.io` | The registry app images are pulled from when an app has an `APP_PACKAGE_KEY` |
 | `REGISTRY_USER` | `deploy` | The user name to log in to `REGISTRY` with |
 | `STALE_CONTAINER_HOURS` | `24` | Containers of an app's image that have run longer than this are stopped before the app is redeployed |
-| `SWARM_JOB_PREFIX` | `platform` | Prefix of the short-lived services that pull and clean up images on every node |
+| `SWARM_JOB_PREFIX` | `platform` | Prefix of the short-lived services that pull, verify and clean up images on every node |
+| `SWARM_PULL_TIMEOUT` | `1800` | Seconds to wait for every node to pull an app's images. Large images (for example with MATLAB) need a long time on a slow link. Running out of time fails the deploy. After the pull, and again at the end of an app deploy, every node is checked to hold every image. |
 | `SKIP_BACKUP` | `0` | `1` skips the database backup before platform and app deploys |
 
 ### Derived (`env/shared.variables.env`)
